@@ -1,0 +1,23 @@
+{
+  "name": "simulador",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "testar": "node --test \"testes/*.test.ts\"",
+    "tipos": "tsc --noEmit",
+    "lote": "node lote.ts"
+  },
+  "dependencies": {
+    "mediabunny": "^1.66.5",
+    "pixi.js": "^8.23.0",
+    "uplot": "^1.6.32"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}

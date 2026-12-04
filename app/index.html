@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulador de agentes</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <header>
+    <h1>Simulador de agentes</h1>
+    <label>Modelo <select id="modelo"></select></label>
+    <span id="motor"></span>
+    <label class="tema"><input id="tema" type="checkbox"> tema escuro</label>
+  </header>
+  <p id="aviso" role="alert" hidden></p>
+  <div class="corpo">
+    <aside>
+      <h2>Parâmetros</h2>
+      <div id="parametros"></div>
+    </aside>
+    <main>
+      <div class="abas" role="tablist" aria-label="O que fazer com o modelo">
+        <button role="tab" id="aba_simulacao" aria-controls="painel_simulacao" aria-selected="true">Simulação</button>
+        <button role="tab" id="aba_conjunto" aria-controls="painel_conjunto" aria-selected="false">Conjunto</button>
+        <button role="tab" id="aba_varredura" aria-controls="painel_varredura" aria-selected="false">Varredura</button>
+      </div>
+
+      <section id="painel_simulacao" role="tabpanel" aria-labelledby="aba_simulacao">
+        <div class="barra">
+          <button id="rodar" class="principal">Rodar</button>
+          <button id="um_passo">+1 passo</button>
+          <button id="reiniciar">Reiniciar</button>
+          <span class="relogio" id="relogio">—</span>
+          <label title="A semente fixa todos os sorteios: a mesma semente, com os mesmos parâmetros, repete a mesma rodada.">semente <input id="semente" type="number" min="0" max="4294967295" step="1" value="18"></label>
+          <label class="velocidade" title="Quantos passos do modelo a animação mostra por segundo. Não muda o resultado, só a pressa.">passos por segundo <output id="velocidade_valor">4</output>
+            <input id="velocidade" type="range" min="1" max="60" step="1" value="4"></label>
+        </div>
+        <div class="palco">
+          <div id="vista"></div>
+          <div id="ficha" hidden></div>
+        </div>
+        <ul id="legenda"></ul>
+        <table id="monitores"></table>
+        <div class="barra">
+          <button id="exportar_simulacao">Exportar esta rodada (.zip)</button>
+          <label title="Quantos passos da rodada entram no vídeo, a contar do começo.">passos no vídeo <input id="passos_do_video" type="number" min="1" step="1" value="48"></label>
+          <button id="gravar">Gravar MP4</button>
+          <span class="nota">O vídeo sai em 1920 × 1080, na velocidade e no tema escolhidos.</span>
+        </div>
+        <div id="graficos" class="graficos"></div>
+      </section>
+
+      <section id="painel_conjunto" role="tabpanel" aria-labelledby="aba_conjunto" hidden>
+        <p class="nota">Roda o modelo, com os parâmetros ao lado, em várias sementes. As linhas dos gráficos são médias, com uma faixa em volta.</p>
+        <div class="barra">
+          <label title="Quantas rodadas o conjunto tem. Cada uma usa uma semente diferente.">simulações <input id="conjunto_n" type="number" min="2" max="1000" step="1" value="30"></label>
+          <label title="As sementes usadas são esta e as seguintes: com 30 simulações a partir da 0, as sementes 0 a 29.">primeira semente <input id="conjunto_semente" type="number" min="0" step="1" value="0"></label>
+          <label title="Quantos passos cada rodada dá. Um modelo com fim roda sempre até o fim.">passos de cada uma <input id="conjunto_passos" type="number" min="1" step="1" value="48"></label>
+          <label title="O que a faixa sombreada em volta de cada linha mostra: toda a variação entre as simulações, a metade central delas, ou um desvio-padrão para cada lado da média.">faixa em volta da média
+            <select id="conjunto_faixa">
+              <option value="min_max">do mínimo ao máximo</option>
+              <option value="quartis">do 1º ao 3º quartil</option>
+              <option value="desvio">um desvio-padrão para cada lado</option>
+            </select></label>
+          <button id="conjunto_rodar" class="principal">Rodar conjunto</button>
+          <button id="conjunto_cancelar" hidden>Cancelar</button>
+          <progress id="conjunto_progresso" max="1" value="0" hidden></progress>
+          <button id="conjunto_exportar" disabled>Exportar (.zip)</button>
+        </div>
+        <p id="conjunto_estado" class="nota" aria-live="polite"></p>
+        <div id="conjunto_graficos" class="graficos"></div>
+        <div class="rolagem"><table id="conjunto_tabela" class="resultados"></table></div>
+      </section>
+
+      <section id="painel_varredura" role="tabpanel" aria-labelledby="aba_varredura" hidden>
+        <p class="nota">Roda um conjunto para cada valor de um parâmetro e mostra o resultado do fim das rodadas conforme esse valor. Os outros parâmetros ficam como estão ao lado.</p>
+        <div class="barra">
+          <label title="O parâmetro que muda de um conjunto para o outro. Só entram os numéricos.">parâmetro <select id="varredura_parametro"></select></label>
+          <label>de <input id="varredura_de" type="number"></label>
+          <label>até <input id="varredura_ate" type="number"></label>
+          <label title="A distância entre um valor e o seguinte. De 0 a 14, de 2 em 2, são 8 valores.">de quanto em quanto <input id="varredura_salto" type="number"></label>
+          <label title="Quantas rodadas, com sementes diferentes, para cada valor do parâmetro.">simulações por valor <input id="varredura_n" type="number" min="2" max="1000" step="1" value="30"></label>
+          <label>primeira semente <input id="varredura_semente" type="number" min="0" step="1" value="0"></label>
+          <button id="varredura_rodar" class="principal">Rodar varredura</button>
+          <button id="varredura_cancelar" hidden>Cancelar</button>
+          <progress id="varredura_progresso" max="1" value="0" hidden></progress>
+          <button id="varredura_exportar" disabled>Exportar (.zip)</button>
+        </div>
+        <div class="barra">
+          <label title="O número cujo valor no fim das rodadas vai para o gráfico. Trocar a série não roda nada de novo.">série <select id="varredura_serie"></select></label>
+          <label>faixa em volta da média
+            <select id="varredura_faixa">
+              <option value="min_max">do mínimo ao máximo</option>
+              <option value="quartis">do 1º ao 3º quartil</option>
+              <option value="desvio">um desvio-padrão para cada lado</option>
+            </select></label>
+        </div>
+        <div id="varredura_graficos" class="graficos"></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./principal.ts"></script>
+</body>
+</html>
