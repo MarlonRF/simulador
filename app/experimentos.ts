@@ -1,11 +1,13 @@
 /**
  * As abas de experimento. Conjunto: o modelo em várias sementes, com médias, faixas e a tabela do
- * fim das rodadas. Varredura: um conjunto para cada valor de um parâmetro, com o resultado final
- * em função desse valor. As duas exportam dados, parâmetros e gráficos.
+ * fim das rodadas. Calibração: a varredura (um conjunto para cada valor de um parâmetro, com o
+ * resultado final em função desse valor) e a tabela dos resultados da busca automática de
+ * parâmetros (calibrar.ts), em que clicar numa linha carrega os parâmetros dela. Conjunto e
+ * varredura exportam dados, parâmetros e gráficos.
  */
 import type { Valores } from "../nucleo/contrato.ts";
 import type { Descricao } from "../nucleo/protocolo.ts";
-import { efeito, passos_da_tabela, resumir } from "../nucleo/tabela.ts";
+import { efeito, ler_csv, passos_da_tabela, resumir } from "../nucleo/tabela.ts";
 import type { Faixa, Linha, Tabela } from "../nucleo/tabela.ts";
 import { rodar_conjunto } from "./conjunto.ts";
 import { exportar_zip } from "./exportar.ts";
@@ -21,7 +23,12 @@ export interface Contexto {
   atual(): { id_modelo: string; modelo: Descricao; valores: Valores };
   escuro(): boolean;
   avisar(mensagem: string): void;
+  /** Põe nos controles os valores de um parametros.json (ou de uma linha do CSV da busca) e volta à Simulação. */
+  carregar(dados: Record<string, unknown>, origem: string): void;
 }
+
+/** Quantas linhas do CSV da busca vão para a tabela, as de menor erro. */
+const LINHAS_DA_BUSCA = 300; // ponytail: acima disso a tabela pesa e ninguém rola até lá
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
@@ -216,12 +223,54 @@ export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): v
     await exportar_zip(`varredura_${experimento.id_modelo}_${parametro}.zip`, { experimento, tabela: tabelas[0], faixa: f, imagens, dados, resumo });
   });
 
+  // ---------------------------------------------------------------- calibração: os resultados da busca
+  const tabela_da_busca = el("calibracao_tabela"), numero4 = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
+  el("calibracao_abrir").addEventListener("click", () => el("calibracao_arquivo").click());
+  el("calibracao_arquivo").addEventListener("change", async () => {
+    const entrada = el<HTMLInputElement>("calibracao_arquivo"), arquivo = entrada.files?.[0];
+    entrada.value = ""; // para o mesmo arquivo poder ser aberto de novo
+    if (!arquivo) return;
+    const texto = await arquivo.text();
+    if (!arquivo.name.toLowerCase().endsWith(".json")) return mostrar_busca(ler_csv(texto), arquivo.name);
+    try {
+      contexto.carregar(JSON.parse(texto), arquivo.name);
+    } catch {
+      contexto.avisar(`${arquivo.name} não é um JSON.`);
+    }
+  });
+
+  /** A tabela das combinações do CSV da busca, da melhor para a pior; só as colunas que variam entre as linhas. */
+  function mostrar_busca({ colunas, linhas }: ReturnType<typeof ler_csv>, nome: string): void {
+    const { modelo } = contexto.atual();
+    if (!colunas.includes("erro_total")) return contexto.avisar(`${nome} não é um CSV da busca: não tem a coluna erro_total.`);
+    const parametros = colunas.filter((c) => modelo.parametros[c]?.tipo === "numero");
+    const variam = parametros.filter((c) => new Set(linhas.map((l) => l[c])).size > 1), fixos = parametros.filter((c) => !variam.includes(c));
+    const erros = colunas.filter((c) => c.startsWith("erro:"));
+    const ordem = [...linhas].sort((a, b) => Number(a.erro_total) - Number(b.erro_total)).slice(0, LINHAS_DA_BUSCA);
+    el("calibracao_estado").textContent = `${linhas.length} combinações em ${nome}` + (ordem.length < linhas.length ? `, as ${ordem.length} melhores abaixo` : "")
+      + (fixos.length ? `. Iguais em todas: ${fixos.map((c) => `${c} = ${linhas[0][c]}`).join(", ")}` : "") + ".";
+    const celulas = (l: Linha) => [numero4.format(Number(l.erro_total)), l.fase, ...variam.map((c) => l[c])].map((v) => `<td>${v}</td>`).join("");
+    tabela_da_busca.innerHTML = `<caption>Clique numa linha para pôr os parâmetros dela nos controles. Aponte para o erro total para ver o erro de cada curva.</caption>`
+      + `<thead><tr>${["erro total", "fase", ...variam.map((c) => modelo.parametros[c].rotulo)].map((c) => `<th>${c}</th>`).join("")}</tr></thead>`
+      + `<tbody>${ordem.map((l, k) => `<tr data-linha="${k}" tabindex="0" title="${erros.map((c) => `${c.slice(5)}: ${escrito(Number(l[c]))}`).join("\n")}">${celulas(l)}</tr>`).join("")}</tbody>`;
+    const escolher = (tr: HTMLTableRowElement) => {
+      for (const outra of tabela_da_busca.querySelectorAll("tr[aria-selected]")) outra.removeAttribute("aria-selected");
+      tr.setAttribute("aria-selected", "true");
+      const k = Number(tr.dataset.linha), l = ordem[k];
+      contexto.carregar({ valores: Object.fromEntries(parametros.map((c) => [c, l[c]])), erro_total: l.erro_total }, `${nome}, linha ${k + 1}`);
+    };
+    for (const tr of tabela_da_busca.querySelectorAll<HTMLTableRowElement>("tbody tr")) {
+      tr.addEventListener("click", () => escolher(tr));
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); escolher(tr); } });
+    }
+  }
+
   return {
     ao_trocar_modelo() {
       const { modelo } = contexto.atual(), fixos = new Set((modelo.paineis ?? []).flatMap((p) => Object.keys(p.fixa)));
       conjunto = varredura = null;
-      for (const id of ["conjunto_graficos", "varredura_graficos", "conjunto_tabela"]) el(id).replaceChildren();
-      el("conjunto_estado").textContent = "";
+      for (const id of ["conjunto_graficos", "varredura_graficos", "conjunto_tabela", "calibracao_tabela"]) el(id).replaceChildren();
+      el("conjunto_estado").textContent = el("calibracao_estado").textContent = "";
       el<HTMLButtonElement>("conjunto_exportar").disabled = el<HTMLButtonElement>("varredura_exportar").disabled = true;
       const passos = el<HTMLInputElement>("conjunto_passos");
       passos.value = String(modelo.passos ?? 200);

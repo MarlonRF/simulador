@@ -27,7 +27,7 @@ Precisa do Node 22 ou mais novo. Nesta pasta:
 |---|---|
 | **Simulação** | Anima uma rodada, com os gráficos do modelo crescendo junto. Grava MP4 e exporta a rodada. |
 | **Conjunto** | Roda o modelo em várias sementes. As linhas viram médias, com uma faixa em volta (do mínimo ao máximo, quartis ou desvio-padrão). Mostra o efeito de um painel sobre o outro e a tabela do fim das rodadas. |
-| **Varredura** | Roda um conjunto para cada valor de um parâmetro e mostra o resultado do fim das rodadas conforme esse valor. |
+| **Calibração** | Duas partes. A varredura: um conjunto para cada valor de um parâmetro, com o resultado do fim das rodadas conforme esse valor (na economia, a Fig. 20). E a tabela dos resultados da busca automática de parâmetros (`calibrar.ts`), da melhor combinação para a pior; clicar numa linha põe os parâmetros dela nos controles. |
 
 Os controles mudados depois de um conjunto não o alteram: a tela avisa que ele ficou desatualizado, e é preciso rodar de novo.
 
@@ -72,7 +72,7 @@ Alguns parâmetros são contas digitadas, como `c0 * (1 - n * q)`. A escrita é 
 | `nucleo/protocolo.ts` | As mensagens entre a tela e quem simula, e o quadro em binário |
 | `nucleo/rodada.ts` | Uma rodada de um modelo em TypeScript: os painéis avançando juntos |
 | `modelos/` | Um arquivo por modelo; `indice.ts` lista os que aparecem na tela |
-| `app/` | A tela: `principal.ts` (a aba Simulação), `controles.ts`, `experimentos.ts` (Conjunto e Varredura), `conjunto.ts`, `graficos.ts` (uPlot), `vista.ts` (PixiJS), `exportar.ts`, `exportar_video.ts` (mediabunny), `fonte.ts` e o operário que roda os modelos em TypeScript |
+| `app/` | A tela: `principal.ts` (a aba Simulação), `controles.ts`, `experimentos.ts` (Conjunto e Calibração), `conjunto.ts`, `graficos.ts` (uPlot), `vista.ts` (PixiJS), `exportar.ts`, `exportar_video.ts` (mediabunny), `fonte.ts` e o operário que roda os modelos em TypeScript |
 | `lote.ts` | Rodadas em lote no Node: sementes × parâmetros → CSV |
 | `ponte/` | A ponte de referência para motores em Python e um exemplo |
 | `PROTOCOLO.md` | O protocolo, para quem for ligar outro motor |
@@ -132,14 +132,14 @@ Ficaram de fora: a ajuda em dinheiro recalculada a cada dia (`dinheiro_indexado`
 
 ### As curvas do artigo em cima dos gráficos
 
-Para acertar os parâmetros até o simulador reproduzir o artigo, os gráficos da economia trazem, pontilhadas e com um ponto em cada leitura, as curvas das Figuras 11 a 19 de Naqvi e Rehm (2014); a Varredura traz a Figura 20 quando o parâmetro varrido é o `choque`. Cada gráfico com curva do artigo mostra, embaixo do título, o erro médio: a média de |artigo − simulação| nos pontos do artigo, na unidade do eixo.
+Para acertar os parâmetros até o simulador reproduzir o artigo, os gráficos da economia trazem, pontilhadas e com um ponto em cada leitura, as curvas das Figuras 11 a 19 de Naqvi e Rehm (2014); a varredura (aba Calibração) traz a Figura 20 quando o parâmetro varrido é o `choque`. Cada gráfico com curva do artigo mostra, embaixo do título, o erro médio: a média de |artigo − simulação| nos pontos do artigo, na unidade do eixo.
 
 - **De onde vêm.** De `PROJETOS/curso-naqvi-rehm/dados/artigo_figuras.csv`, pontos lidos a olho do PDF ampliado (erro de uns 5 % do eixo). `python3 modelos/economia_artigo.py` converte o CSV em `modelos/economia_artigo.json`, nas unidades do simulador: dia 0 do artigo = passo 180, 1 ano = 360 dias; kcal ÷ 1730 = kg; a migração da Fig. 13 (% dos trabalhadores, sem janela declarada) é lida como a de um mês, como o curso faz, e dividida por 30 dias; a Fig. 20 tem o choque em fração e é lida no passo 540 (dia 360).
 - **Em que painel.** As curvas sem política vão no painel "Sem ajuda"; as de dinheiro e de alimento (Figs. 16 a 19), no "Com ajuda", conforme o controle `ajuda` (`alimento_externo` é comparado à curva de alimento do artigo). Cada `Referencia` diz isso no campo `quando`; é dado puro, no contrato (`nucleo/contrato.ts`), e cruza o worker com a descrição do modelo.
 - **O dinheiro.** O artigo mede renda, preço e poupança em dólares; o simulador, numa moeda própria (com `x_max` 45, e não os 8 kg do artigo, os níveis não batem). O seletor "curvas do artigo", no cabeçalho, escolhe: *ajustadas ao nível da véspera* multiplica a curva do artigo para que ela comece no valor que a simulação tem no dia −1 (compara a forma, como o curso faz com índice 100); *em dólares do artigo* desenha os dólares direto sobre a moeda (só bate quando a calibração reproduzir a Tabela 4: preço 0,231, renda 0,254); *ocultas*. Na renda real só a escala ajustada faz sentido: o artigo a dá em dólares e o simulador em renda ÷ custo de vida.
 - **Séries novas.** "pagam com a poupança (%)" (Figs. 11e e 20g) e "Gini do consumo (0 a 1)" (Figs. 19a e 20i).
 - **O que ficou de fora.** A migração total da Fig. 13 (não há a série), as Figs. 14 e 15 (redes, sem números), e as curvas das vilas e das cidades da Fig. 11 nos painéis em que o gráfico só tem a média.
-- **Na Varredura.** O campo "ler no passo" escolhe em que passo o valor de cada rodada é lido (vazio, o último); para a Fig. 20, 540. A legenda avisa quando o passo lido difere do do artigo. O `parametros.json` exportado registra `passo_lido`.
+- **Na varredura (aba Calibração).** O campo "ler no passo" escolhe em que passo o valor de cada rodada é lido (vazio, o último); para a Fig. 20, 540. A legenda avisa quando o passo lido difere do do artigo. O `parametros.json` exportado registra `passo_lido`.
 
 A conta que põe a curva na escala da simulação está em `nucleo/referencia.ts`, conferida por `testes/referencia.test.ts`.
 
@@ -200,7 +200,7 @@ npm run calibrar -- economia --sortear 500 --param x_max=20:60 --param beta=0.2 
 - O refino parte das `--refinar K` melhores linhas do CSV, testa os vizinhos (cada parâmetro um passo para cima e um para baixo) e repete enquanto cada rodada baixar o melhor erro em pelo menos 0,5 %. Num teste com 16 sorteios e `--refinar 1`, o erro foi de 1,05 a 0,71 em 15 rodadas (uns 20 min).
 - **O erro** de uma combinação: a média das séries em `--sementes` (padrão `0:2`, três sementes, porque uma só é ruidosa), só no painel "Sem ajuda", comparada a cada curva do artigo que vale nele; o erro de uma curva é |artigo − simulação| médio nos pontos do artigo, dividido pelo nível médio das curvas da mesma figura; o erro total é a média desses erros relativos, uma curva um voto. As curvas em dólares entram ajustadas ao nível da véspera, como na tela. Uma combinação que dá NaN na simulação fica com erro infinito. A Fig. 20 não entra: pediria uma varredura do choque para cada combinação.
 - **O CSV é a memória.** Cada resultado é gravado assim que chega (`fase`, `erro_total`, um `erro:<curva>` por curva e todos os parâmetros numéricos). Ctrl+C não perde nada; rodar o mesmo comando de novo pula as combinações já feitas, e o refino parte do que está lá. O mesmo `--sortear N` e a mesma `--semente-da-busca` dão a mesma lista; mudar o N muda o sorteio inteiro.
-- A melhor combinação fica em `<saida>_melhor.json`, no formato do `parametros.json` da exportação. Na aba Simulação, **Carregar parâmetros (.json)** lê esse arquivo (ou um `parametros.json` exportado) e põe os valores nos controles; o que o modelo não reconhece é avisado no alto da página.
+- **De volta à tela:** na aba Calibração, **Abrir resultados** lê o CSV e mostra as combinações da melhor para a pior, só com as colunas que variam (as iguais em todas ficam no resumo acima da tabela); apontar para o erro total mostra o erro de cada curva, e clicar numa linha põe os parâmetros dela nos controles e volta à Simulação. O mesmo botão aceita o `<saida>_melhor.json` (a melhor combinação, no formato do `parametros.json` da exportação) ou um `parametros.json` exportado. O que o modelo não reconhece é avisado no alto da página.
 
 Medido em 05/12/2026 (8 núcleos lógicos): 16 combinações × 3 sementes da economia com 1000 trabalhadores em 37 s, uns 1500 combinações por hora; 2000 sorteios levam cerca de 1h20. `--nucleos` limita os operários.
 

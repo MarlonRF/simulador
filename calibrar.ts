@@ -30,6 +30,7 @@ import type { Modelo, Referencia, Valores } from "./nucleo/contrato.ts";
 import { curva_de_referencia, fator_pre_choque, vale_no_painel } from "./nucleo/referencia.ts";
 import { Rodada } from "./nucleo/rodada.ts";
 import { Sorteio } from "./nucleo/sorteio.ts";
+import { ler_csv } from "./nucleo/tabela.ts";
 
 /** Um parâmetro numérico da busca, com a faixa em que ele pode variar. */
 export interface Buscado { nome: string; min: number; max: number; passo: number }
@@ -123,17 +124,7 @@ export function avaliar(modelo: Modelo<any>, valores: Valores, sementes: number[
   return erro_do_artigo(refs, media, valores);
 }
 
-// ---------------------------------------------------------------- a memória: o CSV
-
-/** O CSV da busca lido de volta: o cabeçalho e uma linha por combinação, com os números já como números. */
-export function ler_feitas(texto: string): { cabecalho: string[]; linhas: Record<string, string | number>[] } {
-  const [primeira, ...resto] = texto.trim().split("\n"), cabecalho = primeira ? primeira.split(",") : [];
-  const linhas = resto.filter(Boolean).map((l) => Object.fromEntries(l.split(",").map((celula, k) => {
-    const n = Number(celula);
-    return [cabecalho[k], celula !== "" && (Number.isFinite(n) || /^-?Infinity$|^NaN$/.test(celula)) ? n : celula];
-  })));
-  return { cabecalho, linhas };
-}
+// ---------------------------------------------------------------- a memória: o CSV (lido de volta por ler_csv, em nucleo/tabela.ts)
 
 /** O nome dos parâmetros numéricos do modelo, na ordem em que ele os declara: são as colunas e a chave de uma combinação. */
 const numericos = (modelo: Modelo<any>): string[] => Object.entries(modelo.parametros).filter(([, p]) => p.tipo === "numero").map(([nome]) => nome);
@@ -222,7 +213,7 @@ export async function buscar(b: Busca, relatar: (texto: string) => void = (t) =>
   // a memória: o que já foi feito, pela chave (os valores dos parâmetros numéricos)
   const feitas = new Map<string, { combinacao: Combinacao; total: number }>();
   if (existsSync(b.saida)) {
-    const { cabecalho, linhas } = ler_feitas(readFileSync(b.saida, "utf-8"));
+    const { colunas: cabecalho, linhas } = ler_csv(readFileSync(b.saida, "utf-8"));
     if (cabecalho.join(",") !== colunas.join(",")) throw new Error(`${b.saida} é de outra busca (outras curvas ou outros parâmetros): use outro --saida`);
     for (const l of linhas) {
       const combinacao = Object.fromEntries(nomes.map((n) => [n, Number(l[n])]));

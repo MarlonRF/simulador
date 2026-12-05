@@ -87,6 +87,19 @@ export function linhas_de_resumo(tabela: Tabela, faixa: Faixa): Linha[] {
   return linhas;
 }
 
+/**
+ * O caminho de volta, para um CSV simples, sem aspas (o da busca de parâmetros, calibrar.ts): as
+ * colunas e uma linha por registro, com os números já como números (Infinity e NaN inclusive).
+ */
+export function ler_csv(texto: string): { colunas: string[]; linhas: Linha[] } {
+  const [primeira, ...resto] = texto.trim().split(/\r?\n/), colunas = primeira ? primeira.split(",") : [];
+  const linhas = resto.filter(Boolean).map((l) => Object.fromEntries(l.split(",").map((celula, k) => {
+    const n = Number(celula);
+    return [colunas[k], celula !== "" && (Number.isFinite(n) || /^-?Infinity$|^NaN$/.test(celula)) ? n : celula];
+  })));
+  return { colunas, linhas };
+}
+
 /** Uma tabela em CSV, com ponto decimal e aspas só onde o texto pede. */
 export function em_csv(linhas: Linha[]): string {
   const celula = (v: string | number | boolean) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v));

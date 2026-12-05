@@ -5,10 +5,11 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { amostrar, erro_do_artigo, ler_feitas, preparar, vizinhos } from "../calibrar.ts";
+import { amostrar, erro_do_artigo, preparar, vizinhos } from "../calibrar.ts";
 import type { Buscado } from "../calibrar.ts";
 import { economia } from "../modelos/economia.ts";
 import type { Referencia } from "../nucleo/contrato.ts";
+import { ler_csv } from "../nucleo/tabela.ts";
 
 const buscados: Buscado[] = [{ nome: "a", min: 0, max: 1, passo: 0.1 }, { nome: "b", min: 10, max: 100, passo: 5 }];
 const na_grade = (v: number, b: Buscado) => v >= b.min && v <= b.max && Math.abs((v - b.min) / b.passo - Math.round((v - b.min) / b.passo)) < 1e-9;
@@ -57,9 +58,9 @@ test("a busca grava cada resultado no CSV, retoma pulando as feitas e guarda o m
   const primeira = rodar();
   assert.equal(primeira.status, 0, primeira.stderr);
   assert.match(primeira.stderr, /sorteio: 2 combinações, 2 por fazer/);
-  const { cabecalho, linhas } = ler_feitas(readFileSync(saida, "utf-8"));
+  const { colunas, linhas } = ler_csv(readFileSync(saida, "utf-8"));
   assert.equal(linhas.length, 2);
-  assert.ok(cabecalho.includes("erro:Fig. 11b · consumo médio (kg por dia)") && cabecalho.includes("x_max"));
+  assert.ok(colunas.includes("erro:Fig. 11b · consumo médio (kg por dia)") && colunas.includes("x_max"));
   // uma combinação sorteada pode dar NaN na simulação (parâmetros extremos numa economia de 100): ela perde, com Infinity
   assert.ok(linhas.every((l) => l.fase === "sorteio" && l.n_trabalhadores === 100 && typeof l.erro_total === "number"));
   assert.ok(linhas.some((l) => Number.isFinite(l.erro_total)));
@@ -70,6 +71,6 @@ test("a busca grava cada resultado no CSV, retoma pulando as feitas e guarda o m
   const segunda = rodar();
   assert.equal(segunda.status, 0, segunda.stderr);
   assert.match(segunda.stderr, /2 combinações já feitas[\s\S]*2 combinações, 0 por fazer/);
-  assert.equal(ler_feitas(readFileSync(saida, "utf-8")).linhas.length, 2);
+  assert.equal(ler_csv(readFileSync(saida, "utf-8")).linhas.length, 2);
   assert.ok(existsSync(saida));
 });

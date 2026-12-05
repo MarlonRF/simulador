@@ -125,6 +125,9 @@ th { font-weight: 600; color: var(--suave); }
 #monitores { margin: 4px 0 12px; }
 .rolagem { overflow-x: auto; margin-top: 16px; }
 .resultados caption { text-align: left; font-weight: 600; padding-bottom: 6px; }
+#calibracao_tabela tbody tr { cursor: pointer; }
+#calibracao_tabela tbody tr:hover, #calibracao_tabela tbody tr:focus-visible { background: var(--borda); }
+#calibracao_tabela tr[aria-selected="true"] { font-weight: 600; }
 .resultados th[colspan] { text-align: center; border-left: 1px solid var(--borda); }
 
 /* os gráficos */

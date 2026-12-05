@@ -54,6 +54,7 @@ const experimentos = montar_experimentos({
   atual: () => ({ id_modelo, modelo, valores }),
   escuro: () => el<HTMLInputElement>("tema").checked,
   avisar,
+  carregar: carregar_parametros,
 });
 
 function pedir_passo(): void {
@@ -176,18 +177,13 @@ function ao_mudar_valores(): void {
 }
 
 /**
- * Põe nos controles os valores de um parametros.json (o exportado daqui ou o _melhor.json da
- * busca). Se o arquivo diz de que modelo é, troca para ele. O que o modelo não reconhece é avisado.
+ * Põe nos controles os valores de um parametros.json (o exportado daqui, o _melhor.json da busca ou
+ * uma linha do CSV dela), volta à Simulação e reinicia. Se os dados dizem de que modelo são, troca
+ * para ele. O que o modelo não reconhece é avisado. `origem` é o nome do arquivo, para o aviso.
  */
-async function carregar_parametros(arquivo: File): Promise<void> {
-  let dados: Record<string, unknown>;
-  try {
-    dados = JSON.parse(await arquivo.text());
-  } catch {
-    return avisar(`${arquivo.name} não é um JSON.`);
-  }
+function carregar_parametros(dados: Record<string, unknown>, origem: string): void {
   if (typeof dados.modelo === "string" && dados.modelo !== id_modelo) {
-    if (!MODELOS[dados.modelo]) return avisar(`${arquivo.name} é do modelo "${dados.modelo}", que esta página não tem.`);
+    if (!MODELOS[dados.modelo]) return avisar(`${origem} é do modelo "${dados.modelo}", que esta página não tem.`);
     seletor.value = dados.modelo;
     escolher_modelo(dados.modelo);
   }
@@ -200,9 +196,9 @@ async function carregar_parametros(arquivo: File): Promise<void> {
   definir_rodando(false);
   montar_controles(el("parametros"), modelo, valores, ao_mudar_valores);
   ao_mudar_valores();
+  el("aba_simulacao").click();
   const notas = [typeof dados.erro_total === "number" ? `erro total na busca: ${numero.format(dados.erro_total)}` : "", ignorados.length ? `ignorados: ${ignorados.join(", ")}` : ""].filter(Boolean);
-  if (notas.length) avisar(`Parâmetros carregados de ${arquivo.name}. ${notas.join("; ")}.`);
-  else el("aviso").hidden = true;
+  avisar(`Parâmetros carregados de ${origem}${notas.length ? `. ${notas.join("; ")}` : ""}.`);
 }
 
 function escolher_modelo(id: string): void {
@@ -285,12 +281,6 @@ el("gravar").addEventListener("click", gravar);
 el("exportar_simulacao").addEventListener("click", async () => {
   const experimento = { motor: fonte.origem, id_modelo, modelo, valores: structuredClone(valores), passos: atual?.t ?? 0 };
   await exportar_zip(`rodada_${id_modelo}_semente${semente_da_tela()}.zip`, { experimento, tabela, faixa: "min_max", imagens: await graficos.imagens() });
-});
-el("carregar_parametros").addEventListener("click", () => el("arquivo_parametros").click());
-el("arquivo_parametros").addEventListener("change", () => {
-  const entrada = el<HTMLInputElement>("arquivo_parametros"), arquivo = entrada.files?.[0];
-  if (arquivo) void carregar_parametros(arquivo);
-  entrada.value = ""; // para o mesmo arquivo poder ser carregado de novo
 });
 el("tema").addEventListener("change", () => definir_tema(el<HTMLInputElement>("tema").checked));
 el("artigo").addEventListener("change", () => {

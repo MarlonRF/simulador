@@ -29,7 +29,7 @@
       <div class="abas" role="tablist" aria-label="O que fazer com o modelo">
         <button role="tab" id="aba_simulacao" aria-controls="painel_simulacao" aria-selected="true">Simulação</button>
         <button role="tab" id="aba_conjunto" aria-controls="painel_conjunto" aria-selected="false">Conjunto</button>
-        <button role="tab" id="aba_varredura" aria-controls="painel_varredura" aria-selected="false">Varredura</button>
+        <button role="tab" id="aba_varredura" aria-controls="painel_varredura" aria-selected="false">Calibração</button>
       </div>
 
       <section id="painel_simulacao" role="tabpanel" aria-labelledby="aba_simulacao">
@@ -50,8 +50,6 @@
         <table id="monitores"></table>
         <div class="barra">
           <button id="exportar_simulacao">Exportar esta rodada (.zip)</button>
-          <button id="carregar_parametros" title="Lê um parametros.json exportado daqui, ou o _melhor.json da busca (npm run calibrar), e põe os valores dele nos controles.">Carregar parâmetros (.json)</button>
-          <input id="arquivo_parametros" type="file" accept=".json,application/json" hidden>
           <label title="Quantos passos da rodada entram no vídeo, a contar do começo.">passos no vídeo <input id="passos_do_video" type="number" min="1" step="1" value="48"></label>
           <button id="gravar">Gravar MP4</button>
           <span class="nota">O vídeo sai em 1920 × 1080, na velocidade e no tema escolhidos.</span>
@@ -82,7 +80,8 @@
       </section>
 
       <section id="painel_varredura" role="tabpanel" aria-labelledby="aba_varredura" hidden>
-        <p class="nota">Roda um conjunto para cada valor de um parâmetro e mostra o resultado do fim das rodadas conforme esse valor. Os outros parâmetros ficam como estão ao lado.</p>
+        <h3>Um parâmetro de cada vez</h3>
+        <p class="nota">Roda um conjunto para cada valor de um parâmetro e mostra o resultado do fim das rodadas conforme esse valor. Os outros parâmetros ficam como estão ao lado. Na economia, com o parâmetro <code>choque</code> e "ler no passo" 540, é a Fig. 20 do artigo.</p>
         <div class="barra">
           <label title="O parâmetro que muda de um conjunto para o outro. Só entram os numéricos.">parâmetro <select id="varredura_parametro"></select></label>
           <label>de <input id="varredura_de" type="number"></label>
@@ -106,6 +105,15 @@
             </select></label>
         </div>
         <div id="varredura_graficos" class="graficos"></div>
+
+        <h3>Os resultados da busca automática</h3>
+        <p class="nota">Fora da tela, <code>npm run calibrar</code> testa centenas de combinações de parâmetros e grava cada uma, com o erro em relação às curvas do artigo, num CSV. Abra esse CSV aqui: as combinações aparecem da melhor para a pior, e clicar numa linha põe os parâmetros dela nos controles e volta à Simulação. Um <code>_melhor.json</code> da busca ou um <code>parametros.json</code> exportado também entram.</p>
+        <div class="barra">
+          <button id="calibracao_abrir" class="principal">Abrir resultados (.csv ou .json)</button>
+          <input id="calibracao_arquivo" type="file" accept=".csv,.json,text/csv,application/json" hidden>
+          <span id="calibracao_estado" class="nota" aria-live="polite"></span>
+        </div>
+        <div class="rolagem"><table id="calibracao_tabela" class="resultados"></table></div>
       </section>
     </main>
   </div>
