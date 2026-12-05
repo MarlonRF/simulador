@@ -11,6 +11,12 @@
     <h1>Simulador de agentes</h1>
     <label>Modelo <select id="modelo"></select></label>
     <span id="motor"></span>
+    <label title="As curvas do artigo, pontilhadas em cima dos gráficos. As em dólares podem ser ajustadas para começar no nível que a simulação tem na véspera da enchente, ou ficar nos dólares do artigo.">curvas do artigo
+      <select id="artigo">
+        <option value="pre_choque">ajustadas ao nível da véspera</option>
+        <option value="dolares">em dólares do artigo</option>
+        <option value="oculto">ocultas</option>
+      </select></label>
     <label class="tema"><input id="tema" type="checkbox"> tema escuro</label>
   </header>
   <p id="aviso" role="alert" hidden></p>
@@ -89,6 +95,7 @@
         </div>
         <div class="barra">
           <label title="O número cujo valor no fim das rodadas vai para o gráfico. Trocar a série não roda nada de novo.">série <select id="varredura_serie"></select></label>
+          <label title="O passo da rodada em que o valor é lido; vazio, o último. Na economia, a Fig. 20 do artigo lê no dia 360 (passo 540).">ler no passo <input id="varredura_passo" type="number" min="0" step="1" placeholder="o último"></label>
           <label>faixa em volta da média
             <select id="varredura_faixa">
               <option value="min_max">do mínimo ao máximo</option>

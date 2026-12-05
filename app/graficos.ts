@@ -5,11 +5,24 @@
  * semente, as linhas são médias e ganham uma faixa em volta.
  */
 import uPlot from "uplot";
-import type { Grafico } from "../nucleo/contrato.ts";
+import type { Grafico, Referencia, Valores } from "../nucleo/contrato.ts";
 import type { Descricao } from "../nucleo/protocolo.ts";
+import { curva_de_referencia, fator_pre_choque, vale_no_painel } from "../nucleo/referencia.ts";
+import type { EscalaDoArtigo } from "../nucleo/referencia.ts";
 import { efeito, passos_da_tabela, resumir, resumo_no_tempo } from "../nucleo/tabela.ts";
 import type { Faixa, Resumo, Tabela } from "../nucleo/tabela.ts";
 import { selo_de_ajuda } from "./controles.ts";
+
+// Como as curvas do artigo aparecem, em todas as abas. A tela muda pelo seletor do cabeçalho.
+let escala_do_artigo: EscalaDoArtigo = "pre_choque";
+export const definir_escala_do_artigo = (escala: EscalaDoArtigo) => { escala_do_artigo = escala; };
+
+/** A curva de uma referência sobre `x`, na escala escolhida; `vespera` é a simulação no passo da véspera, para o ajuste das em dólares. */
+export function referencia_tracada(ref: Referencia, x: number[], media: number[], vespera: number, valores: Valores): { y: (number | null)[]; erro: number } {
+  if (escala_do_artigo === "oculto") return { y: x.map(() => null), erro: NaN };
+  const fator = ref.dolares && escala_do_artigo === "pre_choque" ? fator_pre_choque(ref, vespera) : 1;
+  return curva_de_referencia(ref, x, media, fator, valores);
+}
 
 const ALTURA = 230;
 // Painéis lado a lado diferem pelo tom e pelo traço: o primeiro cinza tracejado, o último na cor
@@ -22,8 +35,8 @@ const TEMAS = {
 };
 type Tema = typeof TEMAS.claro;
 
-/** Uma linha de um gráfico: como se chama na legenda e como é traçada. */
-export interface Tracado { rotulo: string; cor: string; tracejada?: boolean }
+/** Uma linha de um gráfico: como se chama na legenda e como é traçada. Pontilhada é a curva de fora (o artigo), com um ponto em cada leitura. */
+export interface Tracado { rotulo: string; cor: string; tracejada?: boolean; pontilhada?: boolean }
 /** Os valores de uma linha: a média e a faixa em volta dela. */
 export interface Curva { media: number[]; baixo: number[]; alto: number[] }
 
@@ -69,12 +82,14 @@ function com_dica(dica: (indice: number) => Dica | null): uPlot.Hooks.Arrays {
 const curva_de = (resumos: Resumo[]): Curva => ({ media: resumos.map((r) => r.media), baixo: resumos.map((r) => r.baixo), alto: resumos.map((r) => r.alto) });
 
 /** A caixa de um gráfico na página. Com `subtitulos`, há um quadro para cada um, lado a lado, e a caixa é larga. */
-function nova_figura(el: HTMLElement, titulo: string, legenda: Tracado[], subtitulos: string[] = [""], ajuda?: string): { figura: HTMLElement; areas: HTMLElement[] } {
+function nova_figura(el: HTMLElement, titulo: string, legenda: Tracado[], subtitulos: string[] = [""], ajuda?: string): { figura: HTMLElement; areas: HTMLElement[]; erro: HTMLElement } {
   const figura = document.createElement("figure");
   figura.className = subtitulos.length > 1 ? "grafico largo" : "grafico";
   const cabecalho = figura.appendChild(document.createElement("figcaption"));
   cabecalho.textContent = titulo;
   if (ajuda) cabecalho.append(selo_de_ajuda(ajuda));
+  const erro = cabecalho.appendChild(document.createElement("small")); // o erro médio em relação ao artigo, quando há curva dele
+  erro.className = "erro";
   const linha = figura.appendChild(document.createElement("div"));
   linha.className = "quadros";
   const areas = subtitulos.map((subtitulo) => {
@@ -86,11 +101,11 @@ function nova_figura(el: HTMLElement, titulo: string, legenda: Tracado[], subtit
   lista.className = "legenda-do-grafico";
   for (const t of legenda) {
     const item = lista.appendChild(document.createElement("li")), amostra = item.appendChild(document.createElement("i"));
-    amostra.style.borderTop = `3px ${t.tracejada ? "dashed" : "solid"} ${t.cor}`;
+    amostra.style.borderTop = `3px ${t.pontilhada ? "dotted" : t.tracejada ? "dashed" : "solid"} ${t.cor}`;
     item.append(t.rotulo);
   }
   el.append(figura);
-  return { figura, areas };
+  return { figura, areas, erro };
 }
 
 interface Eixos {
@@ -133,7 +148,8 @@ function quadro_de_linhas(area: HTMLElement, tema: Tema, tracados: Tracado[], e:
     scales: { x: { time: false, ...(e.faixa_x ? { range: e.faixa_x } : {}) } },
     axes: eixos(tema, e),
     series: [{}, ...tracados.flatMap((t) => [
-      { stroke: t.cor, width: 2.5, points: { show: !!e.pontos, size: 6, fill: t.cor }, ...(t.tracejada ? { dash: [8, 6] } : {}) }, invisivel, invisivel,
+      { stroke: t.cor, width: t.pontilhada ? 1.5 : 2.5, points: { show: !!e.pontos || !!t.pontilhada, size: 6, fill: t.cor },
+        ...(t.pontilhada ? { dash: [2, 4], spanGaps: true } : t.tracejada ? { dash: [8, 6] } : {}) }, invisivel, invisivel,
     ])],
     bands: tracados.map((t, k) => ({ series: [3 * k + 2, 3 * k + 3] as [number, number], fill: `${t.cor}26` })),
   }, [[], ...tracados.flatMap(() => [[], [], []])], area);
@@ -144,13 +160,13 @@ function quadro_de_linhas(area: HTMLElement, tema: Tema, tracados: Tracado[], e:
 }
 
 /** Um gráfico de linhas avulso, com os dados postos por quem chama (a varredura usa este). */
-export function peca_de_linhas(el: HTMLElement, escuro: boolean, titulo: string, tracados: Tracado[], e: Eixos & { pontos?: boolean }): Peca & { por: (x: number[], curvas: Curva[]) => void } {
-  const { figura, areas } = nova_figura(el, titulo, tracados);
+export function peca_de_linhas(el: HTMLElement, escuro: boolean, titulo: string, tracados: Tracado[], e: Eixos & { pontos?: boolean }): Peca & { por: (x: number[], curvas: Curva[]) => void; erro: HTMLElement } {
+  const { figura, areas, erro } = nova_figura(el, titulo, tracados);
   const { quadro, por } = quadro_de_linhas(areas[0], escuro ? TEMAS.escuro : TEMAS.claro, tracados, e);
-  return { titulo, figura, legenda: tracados, subtitulos: [], quadros: [quadro], desenhar: () => {}, por };
+  return { titulo, figura, legenda: tracados, subtitulos: [], quadros: [quadro], desenhar: () => {}, por, erro };
 }
 
-function montar(el: HTMLElement, g: Grafico, modelo: Descricao, tabela: Tabela, tema: Tema): Peca | null {
+function montar(el: HTMLElement, g: Grafico, modelo: Descricao, tabela: Tabela, tema: Tema, valores: Valores): Peca | null {
   const P = tabela.paineis.length, ultimo = P - 1;
   const rotulo_x = (t: number) => (Number.isInteger(t) ? tabela.rotulos[t] ?? modelo.rotulos?.[t] ?? String(t) : "");
   const no_tempo: Eixos = { eixo_y: g.eixo, rotulo_x, marca_x: modelo.passos_por_marca, ...(modelo.passos ? { faixa_x: [0, modelo.passos] as [number, number] } : {}) };
@@ -165,10 +181,22 @@ function montar(el: HTMLElement, g: Grafico, modelo: Descricao, tabela: Tabela, 
       rotulo: [varias ? nome_da_serie(a) : "", paineis.length > 1 ? tabela.paineis[k] : ""].filter(Boolean).join(" · ") || nome_da_serie(a),
       cor: varias ? cor_da_serie(a) : cor_do_painel(k), tracejada: paineis.length > 1 && k === 0,
     } })));
-    const legenda = linhas.map((l) => l.tracado), { figura, areas } = nova_figura(el, g.titulo, legenda, undefined, g.ajuda);
+    // as curvas do artigo: cada uma acompanha uma linha, no painel em que a sua condição vale
+    const referencias = linhas.flatMap((l) => (g.referencias ?? []).filter((ref) => ref.serie === l.serie && vale_no_painel(ref, valores, modelo.paineis?.[l.k]))
+      .map((ref) => ({ ref, linha: l, tracado: { rotulo: [ref.rotulo, l.tracado.rotulo].join(" · "), cor: l.tracado.cor, pontilhada: true } })));
+    const legenda = [...linhas.map((l) => l.tracado), ...referencias.map((r) => r.tracado)], { figura, areas, erro } = nova_figura(el, g.titulo, legenda, undefined, g.ajuda);
     const { quadro, por } = quadro_de_linhas(areas[0], tema, legenda, no_tempo);
     return { titulo: g.titulo, figura, legenda, subtitulos: [], quadros: [quadro], desenhar: (tab, faixa) => {
-      por(tempos(passos_da_tabela(tab)), linhas.map((l) => curva_de(resumo_no_tempo(tab, l.serie, l.k, faixa))));
+      const x = tempos(passos_da_tabela(tab)), curvas = linhas.map((l) => curva_de(resumo_no_tempo(tab, l.serie, l.k, faixa)));
+      const erros: string[] = [];
+      const do_artigo = referencias.map(({ ref, linha }) => {
+        const media = curvas[linhas.indexOf(linha)].media, vespera = media[ref.pontos[0][0] - 1];
+        const { y, erro } = referencia_tracada(ref, x, media, vespera, valores);
+        if (Number.isFinite(erro)) erros.push(escrito(erro) + (referencias.length > 1 ? ` (${linha.tracado.rotulo})` : ""));
+        return { media: y as number[], baixo: y as number[], alto: y as number[] };
+      });
+      erro.textContent = erros.length ? `erro médio vs. artigo: ${erros.join(", ")}` : "";
+      por(x, [...curvas, ...do_artigo]);
     } };
   }
 
@@ -293,7 +321,7 @@ export async function imagem_da_peca(peca: Peca, escuro: boolean): Promise<Blob>
     const y = topo + telas[0].height + (lugares[k].linha + 0.5) * altura_da_linha;
     c.strokeStyle = t.cor;
     c.lineWidth = 3 * u;
-    c.setLineDash(t.tracejada ? [6 * u, 4 * u] : []);
+    c.setLineDash(t.pontilhada ? [2 * u, 4 * u] : t.tracejada ? [6 * u, 4 * u] : []);
     c.beginPath();
     c.moveTo(lugares[k].x, y);
     c.lineTo(lugares[k].x + 26 * u, y);
@@ -324,6 +352,7 @@ export class Graficos {
   private pecas: Peca[] = [];
   private modelo: Descricao | null = null;
   private tabela: Tabela | null = null;
+  private valores: Valores = {};
   private faixa: Faixa = "min_max";
   private escuro = false;
 
@@ -336,20 +365,21 @@ export class Graficos {
   definir_tema(escuro: boolean): void {
     this.escuro = escuro;
     if (this.modelo && this.tabela) {
-      this.preparar(this.modelo, this.tabela);
+      this.preparar(this.modelo, this.tabela, this.valores);
       this.atualizar();
     }
   }
 
-  /** Monta os gráficos do modelo para uma tabela; sem gráficos declarados, um de linhas por série. */
-  preparar(modelo: Descricao, tabela: Tabela): void {
+  /** Monta os gráficos do modelo para uma tabela rodada com `valores`; sem gráficos declarados, um de linhas por série. */
+  preparar(modelo: Descricao, tabela: Tabela, valores: Valores): void {
     this.modelo = modelo;
     this.tabela = tabela;
+    this.valores = valores;
     for (const peca of this.pecas) for (const q of peca.quadros) q.destroy();
     this.el.replaceChildren();
     const tema = this.escuro ? TEMAS.escuro : TEMAS.claro;
     const graficos = modelo.graficos ?? Object.keys(tabela.series).map((serie): Grafico => ({ titulo: serie, tipo: "linhas", series: [serie], eixo: serie }));
-    this.pecas = graficos.map((g) => montar(this.el, g, modelo, tabela, tema)).filter((p) => p !== null);
+    this.pecas = graficos.map((g) => montar(this.el, g, modelo, tabela, tema, valores)).filter((p) => p !== null);
     ajustar_largura(this.pecas);
   }
 

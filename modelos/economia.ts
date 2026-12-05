@@ -16,9 +16,10 @@
  * O que fica de fora: a ajuda em dinheiro recalculada a cada dia (`dinheiro_indexado`).
  * Com os valores iniciais, as regras são as do notebook.
  */
-import type { Disco, Grafico, Modelo, Parametro, Retrato, Traco, Valores } from "../nucleo/contrato.ts";
+import type { Disco, Grafico, Modelo, Parametro, Referencia, Retrato, Traco, Valores } from "../nucleo/contrato.ts";
 import { compilar, entre_0_e_1 } from "../nucleo/formula.ts";
 import type { Sorteio } from "../nucleo/sorteio.ts";
+import ARTIGO from "./economia_artigo.json" with { type: "json" };
 
 const N_VILAS = 9, N_LOCAIS = 12;
 /** O nome de cada local: as vilas 0 a 8 e as cidades 9 a 11. */
@@ -118,6 +119,7 @@ const LUCRO = "lucro do proprietário rural (moeda por dia)", RENDA_REAL = "rend
 const GINI = "Gini da renda (0 a 1)", TRANSFERENCIA = "ajuda em dinheiro (moeda por trabalhador por dia)";
 const DOADO = "ajuda em alimento (kg por trabalhador por dia)", P10 = "consumo dos 10 % que menos comem (kg por dia)";
 const CAPACIDADE = "capacidade de produção de alimento (%)";
+const USA_POUPANCA = "pagam com a poupança (%)", GINI_CONSUMO = "Gini do consumo (0 a 1)";
 const DIRECOES = ["da vila para a cidade", "da cidade para a vila", "de vila para vila", "de cidade para cidade"];
 const MIGRACAO = DIRECOES.map((d) => `migração ${d} (pessoas por dia)`);
 const MIGRACAO_30 = DIRECOES.map((d) => `migração ${d}, média de 30 dias (pessoas por dia)`);
@@ -341,13 +343,14 @@ function um_dia(e: Economia, sorteio: Sorteio): void {
   }
   const indice_precos = new Float64Array(N_LOCAIS);
   for (let k = 0; k < N_LOCAIS; k++) indice_precos[k] = r.peso_alimento * preco[k] + (1 - r.peso_alimento) * e.preco_g[k];
-  let rural = 0, renda_vilas = 0, renda_cidades = 0, preco_pago = 0, da_poupanca = 0, fome = 0, renda_total = 0, pago_total = 0, renda_real = 0;
+  let rural = 0, renda_vilas = 0, renda_cidades = 0, preco_pago = 0, da_poupanca = 0, usam_poupanca = 0, fome = 0, renda_total = 0, pago_total = 0, renda_real = 0;
   const por_quintil = new Float64Array(5), no_quintil = new Float64Array(5);
   for (let i = 0; i < n; i++) {
     const local = local_trab[i];
     if (local < N_VILAS) { rural++; renda_vilas += salario[i]; } else renda_cidades += salario[i];
     preco_pago += preco[local];
     da_poupanca += Math.max(pago[i] - com_renda[i], 0);
+    if (pago[i] > com_renda[i] + 1e-12) usam_poupanca++;
     e.fome_ontem[i] = consumo[i] < r.c_min - 1e-9 ? 1 : 0;
     fome += e.fome_ontem[i];
     renda_total += renda[i];
@@ -365,7 +368,7 @@ function um_dia(e: Economia, sorteio: Sorteio): void {
     [EXPORTADO]: disponivel_total > 0 ? (100 * sobra_total) / disponivel_total : 0, [LUCRO]: lucro_total / n_alim,
     ...Object.fromEntries(CONSUMO_QUINTIL.map((nome, q) => [nome, no_quintil[q] ? por_quintil[q] / no_quintil[q] : 0])),
     [RENDA_REAL]: renda_real / n, [GINI]: gini(renda), [TRANSFERENCIA]: media(transferencia), [DOADO]: media(doado), [P10]: p10,
-    [CAPACIDADE]: 100 * cap,
+    [CAPACIDADE]: 100 * cap, [USA_POUPANCA]: (100 * usam_poupanca) / n, [GINI_CONSUMO]: gini(consumo),
   };
   e.demanda_ontem = demanda;
   e.oferta_ontem = oferta;
@@ -587,6 +590,24 @@ const parametros: Record<string, Parametro> = {
 const linhas = (titulo: string, series: string[], eixo: string, ajuda: string, extra: Partial<Grafico> = {}): Grafico =>
   ({ titulo, tipo: "linhas", series, eixo, ajuda, ...extra });
 
+// ---------------------------------------------------------------- as curvas do artigo
+// economia_artigo.json (gerado por economia_artigo.py) tem as curvas das Figs. 11 a 20 já nas
+// unidades do simulador. Cada gráfico diz qual curva acompanha qual série, e em que painel: as
+// sem política vão no painel "Sem ajuda"; as com dinheiro ou alimento, no "Com ajuda", conforme o
+// controle `ajuda`. O "alimento_externo" do notebook é comparado à curva de alimento do artigo.
+const SEM = { com_ajuda: false }, DINHEIRO = { com_ajuda: true, ajuda: "dinheiro" }, ALIMENTO = { com_ajuda: true, ajuda: ["alimento", "alimento_externo"] };
+type Curva = { rotulo: string; pontos: number[][]; dolares: boolean; vezes_parametro?: string; passo?: number; vespera?: number };
+const CURVAS = ARTIGO as Record<string, Curva>;
+
+/** A curva `chave` ("11b/media") do artigo acompanhando `serie`, nos painéis em que `quando` vale. */
+function ref(chave: string, serie: string, quando?: Record<string, unknown>): Referencia {
+  const c = CURVAS[chave];
+  if (!c) throw new Error(`economia_artigo.json não tem a curva ${chave}`);
+  return { ...c, pontos: c.pontos as [number, number][], serie, ...(quando ? { quando } : {}) };
+}
+/** As três curvas de uma figura de política (16 a 19), uma por painel. */
+const politicas = (fig: string, serie: string) => [ref(`${fig}/sem_politica`, serie, SEM), ref(`${fig}/dinheiro`, serie, DINHEIRO), ref(`${fig}/alimento`, serie, ALIMENTO)];
+
 /** O modelo de Naqvi e Rehm (2014), com dois painéis: sem ajuda e com a ajuda escolhida. */
 export const economia: Modelo<Economia> = {
   nome: "Enchente numa economia agrária (Naqvi e Rehm, 2014)",
@@ -608,33 +629,55 @@ export const economia: Modelo<Economia> = {
       "A produção de alimento das vilas, em % do normal. Cai no dia da enchente (dia 0), fica no fundo e se recupera em linha reta.", { so_no_ultimo_painel: true }),
     linhas("Renda nas vilas e nas cidades", [RENDA_VILAS, RENDA_CIDADES], "renda (moeda por dia)",
       "O salário médio de quem mora nas vilas e nas cidades. Nas vilas ele cai junto com a produção; nas cidades cai depois, quando chegam os migrantes.",
-      { rotulos: ["vilas", "cidades"] }),
+      { rotulos: ["vilas", "cidades"], referencias: [ref("11a/vilas", RENDA_VILAS, SEM), ref("11a/cidades", RENDA_CIDADES, SEM)] }),
     linhas("Consumo médio de alimento", [CONSUMO], "consumo (kg por dia)",
-      "Quanto cada trabalhador come por dia, em média. Cai mais devagar que a renda, porque a despensa adia a fome."),
+      "Quanto cada trabalhador come por dia, em média. Cai mais devagar que a renda, porque a despensa adia a fome.",
+      { referencias: [ref("11b/media", CONSUMO, SEM), ref("16/dinheiro", CONSUMO, DINHEIRO), ref("16/alimento", CONSUMO, ALIMENTO)] }),
     linhas("Preço do alimento", [PRECO], "preço (moeda por kg)",
-      "O preço médio que os trabalhadores pagam, pesado por onde eles estão. Sobe quando há menos alimento para o mesmo dinheiro."),
-    linhas("População nas vilas", [RURAL], "nas vilas (%)", "A parte dos trabalhadores que mora nas vilas. O campo se esvazia depois da enchente e se repovoa na recuperação."),
-    linhas("Abaixo do consumo mínimo", [FOME], "trabalhadores (%)", "A parte dos trabalhadores que comeu menos que o mínimo no dia."),
+      "O preço médio que os trabalhadores pagam, pesado por onde eles estão. Sobe quando há menos alimento para o mesmo dinheiro.",
+      { referencias: [ref("11c/media", PRECO, SEM), ref("17b/dinheiro", PRECO, DINHEIRO), ref("17b/alimento", PRECO, ALIMENTO)] }),
+    linhas("População nas vilas", [RURAL], "nas vilas (%)", "A parte dos trabalhadores que mora nas vilas. O campo se esvazia depois da enchente e se repovoa na recuperação.",
+      { referencias: [ref("11d/media", RURAL, SEM)] }),
+    linhas("Abaixo do consumo mínimo", [FOME], "trabalhadores (%)", "A parte dos trabalhadores que comeu menos que o mínimo no dia.",
+      { referencias: [ref("11f/media", FOME, SEM)] }),
     { titulo: "Efeito da ajuda: abaixo do mínimo a menos", tipo: "efeito", series: [FOME], eixo: "sem ajuda − com ajuda (pontos de %)",
       ajuda: "A parte abaixo do mínimo sem ajuda menos a mesma parte com ajuda: quanto a ajuda reduz a fome, dia a dia." },
-    linhas("Poupança média", [POUPANCA], "poupança (moeda)", "O dinheiro guardado, em média. Antes da enchente cresce; depois, os trabalhadores a gastam com alimento."),
+    linhas("Poupança média", [POUPANCA], "poupança (moeda)", "O dinheiro guardado, em média. Antes da enchente cresce; depois, os trabalhadores a gastam com alimento.",
+      { referencias: [ref("11h/media", POUPANCA, SEM), ref("18b/dinheiro", POUPANCA, DINHEIRO), ref("18b/alimento", POUPANCA, ALIMENTO)] }),
     linhas("Gasto pago com a poupança", [DA_POUPANCA], "gasto (moeda por dia)",
       "Quanto, por dia, sai da poupança para comprar alimento. Salta na enchente e cai conforme a poupança acaba."),
-    linhas("Renda poupada", [TAXA], "renda poupada (%)", "A parte da renda do dia que não foi gasta. Fica negativa quando os trabalhadores gastam mais do que ganham."),
+    linhas("Pagam com a poupança", [USA_POUPANCA], "trabalhadores (%)",
+      "A parte dos trabalhadores que, no dia, gastou com alimento mais do que a fração da renda reservada a ele, tirando o resto da poupança.",
+      { referencias: [ref("11e/media", USA_POUPANCA, SEM)] }),
+    linhas("Renda poupada", [TAXA], "renda poupada (%)", "A parte da renda do dia que não foi gasta. Fica negativa quando os trabalhadores gastam mais do que ganham.",
+      { referencias: [ref("11g/media", TAXA, SEM), ref("18a/dinheiro", TAXA, DINHEIRO), ref("18a/alimento", TAXA, ALIMENTO)] }),
     linhas("Migração por direção", MIGRACAO_30, "pessoas por dia",
-      "Quantos trabalhadores mudam de lugar por dia, em cada direção, na média dos 30 dias anteriores.", { rotulos: DIRECOES }),
+      "Quantos trabalhadores mudam de lugar por dia, em cada direção, na média dos 30 dias anteriores. "
+      + "A Fig. 13 do artigo dá a migração em % dos trabalhadores sem dizer a janela; aqui ela é lida como a de um mês (30 dias), a escolha do curso SHELscape.",
+      { rotulos: DIRECOES, referencias: ["vila_cidade", "cidade_vila", "vila_vila", "cidade_cidade"].map((d, k) => ref(`13/${d}`, MIGRACAO_30[k], SEM)) }),
     linhas("Alimento exportado", [EXPORTADO], "exportado (% do disponível)",
       "A parte do alimento à venda que não acha comprador na região e é vendida para fora, ao preço de custo."),
     linhas("Lucro do proprietário rural", [LUCRO], "lucro (moeda por dia)",
       "O lucro médio de um proprietário de alimento: o que vende, mais o que exporta, menos os salários. Com o preço alto, ele pode ganhar com a enchente."),
     linhas("Consumo por quintil de renda", CONSUMO_QUINTIL, "consumo (kg por dia)",
       "Os trabalhadores separados em cinco grupos iguais pelo salário da véspera da enchente, do mais pobre ao mais rico. Antes da véspera, pelo salário do dia.",
-      { rotulos: QUINTIS, cores: [0x84b9f3, 0x519ced, 0x257de0, 0x1b64be, 0x0f4a96], so_no_ultimo_painel: true }),
-    linhas("Renda real", [RENDA_REAL], "renda / custo de vida", "A renda do dia, com a ajuda em dinheiro, dividida pelo custo de vida de onde a pessoa está."),
-    linhas("Desigualdade da renda", [GINI], "Gini (0 a 1)", "O índice de Gini da renda do dia, com a ajuda em dinheiro: 0 se todos ganham o mesmo, perto de 1 se um só ganha tudo."),
+      { rotulos: QUINTIS, cores: [0x84b9f3, 0x519ced, 0x257de0, 0x1b64be, 0x0f4a96], so_no_ultimo_painel: true,
+        referencias: CONSUMO_QUINTIL.map((serie, q) => ref(`12b/q${q + 1}`, serie)) }),
+    linhas("Renda real", [RENDA_REAL], "renda / custo de vida",
+      "A renda do dia, com a ajuda em dinheiro, dividida pelo custo de vida de onde a pessoa está. O artigo (Fig. 17a) dá a renda real em dólares: só a escala ajustada à véspera compara as duas.",
+      { referencias: politicas("17a", RENDA_REAL) }),
+    linhas("Desigualdade", [GINI, GINI_CONSUMO], "Gini (0 a 1)",
+      "O índice de Gini da renda do dia (com a ajuda em dinheiro) e do consumo: 0 se todos têm o mesmo, perto de 1 se um só tem tudo.",
+      { rotulos: ["renda", "consumo"], referencias: [...politicas("19b", GINI), ...politicas("19a", GINI_CONSUMO)] }),
     linhas("Ajuda recebida", [TRANSFERENCIA, DOADO], "por trabalhador por dia", "A ajuda média por trabalhador: em dinheiro (moeda) e em alimento (kg).",
       { rotulos: ["dinheiro (moeda)", "alimento (kg)"] }),
   ],
+  // a Fig. 20 do artigo: nove medidas um ano depois da enchente, conforme o tamanho do choque
+  referencias_de_parametro: { choque: [
+    ref("20a/renda_real", RENDA_REAL, SEM), ref("20b/preco", PRECO, SEM), ref("20c/rural", RURAL, SEM), ref("20d/consumo", CONSUMO, SEM),
+    ref("20e/poupanca", POUPANCA, SEM), ref("20f/fome", FOME, SEM), ref("20g/usa_poupanca", USA_POUPANCA, SEM), ref("20h/taxa_poupanca", TAXA, SEM),
+    ref("20i/gini_consumo", GINI_CONSUMO, SEM),
+  ] },
   monitores: [CONSUMO, PRECO, RURAL, FOME, POUPANCA],
   criar,
   passo: (e, _valores, sorteio) => um_dia(e, sorteio),

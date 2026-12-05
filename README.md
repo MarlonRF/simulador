@@ -130,6 +130,19 @@ Um passo é um dia. A tela mostra de 180 dias antes da enchente até 1439 dias d
 
 Ficaram de fora: a ajuda em dinheiro recalculada a cada dia (`dinheiro_indexado`: o preço explode, como o notebook mostra), os proprietários no mapa e os quatro cenários do notebook lado a lado (a tela compara dois painéis).
 
+### As curvas do artigo em cima dos gráficos
+
+Para acertar os parâmetros até o simulador reproduzir o artigo, os gráficos da economia trazem, pontilhadas e com um ponto em cada leitura, as curvas das Figuras 11 a 19 de Naqvi e Rehm (2014); a Varredura traz a Figura 20 quando o parâmetro varrido é o `choque`. Cada gráfico com curva do artigo mostra, embaixo do título, o erro médio: a média de |artigo − simulação| nos pontos do artigo, na unidade do eixo.
+
+- **De onde vêm.** De `PROJETOS/curso-naqvi-rehm/dados/artigo_figuras.csv`, pontos lidos a olho do PDF ampliado (erro de uns 5 % do eixo). `python3 modelos/economia_artigo.py` converte o CSV em `modelos/economia_artigo.json`, nas unidades do simulador: dia 0 do artigo = passo 180, 1 ano = 360 dias; kcal ÷ 1730 = kg; a migração da Fig. 13 (% dos trabalhadores, sem janela declarada) é lida como a de um mês, como o curso faz, e dividida por 30 dias; a Fig. 20 tem o choque em fração e é lida no passo 540 (dia 360).
+- **Em que painel.** As curvas sem política vão no painel "Sem ajuda"; as de dinheiro e de alimento (Figs. 16 a 19), no "Com ajuda", conforme o controle `ajuda` (`alimento_externo` é comparado à curva de alimento do artigo). Cada `Referencia` diz isso no campo `quando`; é dado puro, no contrato (`nucleo/contrato.ts`), e cruza o worker com a descrição do modelo.
+- **O dinheiro.** O artigo mede renda, preço e poupança em dólares; o simulador, numa moeda própria (com `x_max` 45, e não os 8 kg do artigo, os níveis não batem). O seletor "curvas do artigo", no cabeçalho, escolhe: *ajustadas ao nível da véspera* multiplica a curva do artigo para que ela comece no valor que a simulação tem no dia −1 (compara a forma, como o curso faz com índice 100); *em dólares do artigo* desenha os dólares direto sobre a moeda (só bate quando a calibração reproduzir a Tabela 4: preço 0,231, renda 0,254); *ocultas*. Na renda real só a escala ajustada faz sentido: o artigo a dá em dólares e o simulador em renda ÷ custo de vida.
+- **Séries novas.** "pagam com a poupança (%)" (Figs. 11e e 20g) e "Gini do consumo (0 a 1)" (Figs. 19a e 20i).
+- **O que ficou de fora.** A migração total da Fig. 13 (não há a série), as Figs. 14 e 15 (redes, sem números), e as curvas das vilas e das cidades da Fig. 11 nos painéis em que o gráfico só tem a média.
+- **Na Varredura.** O campo "ler no passo" escolhe em que passo o valor de cada rodada é lido (vazio, o último); para a Fig. 20, 540. A legenda avisa quando o passo lido difere do do artigo. O `parametros.json` exportado registra `passo_lido`.
+
+A conta que põe a curva na escala da simulação está em `nucleo/referencia.ts`, conferida por `testes/referencia.test.ts`.
+
 ### O que os modelos da vila têm a mais que o notebook
 
 Com os valores iniciais dos controles, os dois modelos da vila são os do notebook. O que existe só aqui:

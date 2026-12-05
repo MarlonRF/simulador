@@ -131,6 +131,8 @@ th { font-weight: 600; color: var(--suave); }
 .graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; }
 .grafico { margin: 0; min-width: 0; background: var(--papel); border: 1px solid var(--borda); border-radius: 8px; padding: 10px 6px 8px; }
 .grafico figcaption { font-weight: 600; font-size: 14px; padding: 0 8px 6px; }
+.grafico figcaption .erro { display: block; font-weight: 400; font-size: 12px; color: var(--suave); }
+.grafico figcaption .erro:empty { display: none; }
 .grafico .quadros { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .grafico .quadros > div { min-width: 0; }
 .grafico .quadros p { margin: 0; padding: 0 8px; font-size: 13px; color: var(--suave); }

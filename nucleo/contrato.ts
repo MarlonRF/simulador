@@ -125,6 +125,28 @@ export interface Grafico {
   contra?: string;
   /** Mostra só o último painel, quando a série é igual em todos. */
   so_no_ultimo_painel?: boolean;
+  /** Curvas de fora (as do artigo) traçadas em cima das séries, para comparar. Só nos gráficos de linhas. */
+  referencias?: Referencia[];
+}
+
+/**
+ * Uma curva de fora (lida do artigo) para comparar com uma série. É dado puro: cruza o worker.
+ * `pontos` são [passo, valor na unidade do eixo]; na varredura, [valor do parâmetro, valor].
+ */
+export interface Referencia {
+  /** A série do gráfico que ela acompanha. */
+  serie: string;
+  rotulo: string;
+  pontos: [number, number][];
+  /** Só nos painéis em que estes valores valem (uma lista é "um destes"). Sem ele, em todos. */
+  quando?: Record<string, unknown>;
+  /** Em dólares do artigo: na escala ajustada, a curva é multiplicada por simulação na véspera / primeiro ponto. */
+  dolares?: boolean;
+  /** Multiplica o valor por este parâmetro numérico (a migração do artigo vem por trabalhador). */
+  vezes_parametro?: string;
+  /** Na varredura: o passo em que o artigo leu o valor, e o passo da véspera da enchente para a escala ajustada. */
+  passo?: number;
+  vespera?: number;
 }
 
 /** Um modelo baseado em agentes. `E` é o estado do mundo, que só o modelo conhece. */
@@ -146,6 +168,8 @@ export interface Modelo<E = unknown> {
   graficos?: Grafico[];
   /** As séries que aparecem na tabela ao lado da animação; sem isso, todas. */
   monitores?: string[];
+  /** Na varredura de um parâmetro (a chave), as curvas de fora a traçar sobre o valor lido conforme ele. */
+  referencias_de_parametro?: Record<string, Referencia[]>;
   /** Monta o mundo no passo 0. Todo sorteio sai de `sorteio`, para a semente reproduzir a rodada. */
   criar(valores: Valores, sorteio: Sorteio): E;
   /** Avança o mundo um passo, alterando `estado`. */

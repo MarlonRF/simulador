@@ -11,8 +11,9 @@ import { rodar_conjunto } from "./conjunto.ts";
 import { exportar_zip } from "./exportar.ts";
 import type { Experimento } from "./exportar.ts";
 import { abrir_fonte } from "./fonte.ts";
-import { Graficos, acompanhar_largura, ajustar_largura, imagem_da_peca, nome_de_arquivo, peca_de_linhas } from "./graficos.ts";
-import type { Peca } from "./graficos.ts";
+import { vale_no_painel } from "../nucleo/referencia.ts";
+import { Graficos, acompanhar_largura, ajustar_largura, imagem_da_peca, nome_de_arquivo, peca_de_linhas, referencia_tracada } from "./graficos.ts";
+import type { Curva, Peca, Tracado } from "./graficos.ts";
 
 /** O que as abas precisam saber da tela. */
 export interface Contexto {
@@ -24,6 +25,7 @@ export interface Contexto {
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+const escrito = (v: number) => (Number.isFinite(v) ? numero.format(v) : "—");
 const inteiro = (id: string, minimo: number, maximo: number) => Math.round(Math.min(maximo, Math.max(minimo, el<HTMLInputElement>(id).valueAsNumber || minimo)));
 const sementes_de = (prefixo: string) => {
   const primeira = inteiro(`${prefixo}_semente`, 0, 4294960000);
@@ -49,7 +51,7 @@ async function executar(prefixo: string, contexto: Contexto, trabalho: (progress
 }
 
 /** Monta as duas abas e devolve o que a tela chama quando algo muda. */
-export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): void; ao_mudar_valores(): void; definir_tema(escuro: boolean): void } {
+export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): void; ao_mudar_valores(): void; definir_tema(escuro: boolean): void; ao_mudar_escala_do_artigo(): void } {
   // ---------------------------------------------------------------- conjunto
   const graficos = new Graficos(el("conjunto_graficos"));
   let conjunto: { experimento: Experimento; tabela: Tabela; segundos: number } | null = null;
@@ -84,7 +86,7 @@ export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): v
       const experimento = { motor: fonte.origem, id_modelo, modelo, valores: structuredClone(valores), passos };
       const tabela = await rodar_conjunto({ fonte, id_modelo, modelo, valores: experimento.valores, sementes: sementes_de("conjunto"), passos, progresso, cancelado });
       conjunto = { experimento, tabela, segundos: (performance.now() - inicio) / 1000 };
-      graficos.preparar(modelo, tabela);
+      graficos.preparar(modelo, tabela, experimento.valores);
       mostrar_conjunto();
     } finally {
       fonte.fechar();
@@ -115,8 +117,13 @@ export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): v
     }
   }
 
-  /** O valor de uma série no fim de cada rodada, por painel: [painel][semente]. */
-  const finais = (tabela: Tabela, serie: string) => (tabela.series[serie] ?? []).map((rodadas) => rodadas.map((r) => r[passos_da_tabela(tabela) - 1]));
+  /** O passo em que o valor de cada rodada é lido: o do campo "ler no passo", ou o último. */
+  const passo_lido = (tabela: Tabela) => {
+    const fim = passos_da_tabela(tabela) - 1, pedido = el<HTMLInputElement>("varredura_passo").valueAsNumber;
+    return Number.isFinite(pedido) ? Math.max(0, Math.min(fim, Math.round(pedido))) : fim;
+  };
+  /** O valor de uma série no passo lido de cada rodada, por painel: [painel][semente]. */
+  const finais = (tabela: Tabela, serie: string) => (tabela.series[serie] ?? []).map((rodadas) => rodadas.map((r) => r[passo_lido(tabela)]));
 
   function mostrar_varredura(): void {
     if (!varredura) return;
@@ -129,9 +136,25 @@ export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): v
       const r = por_valor.map((v) => resumir(v, f));
       return { media: r.map((x) => x.media), baixo: r.map((x) => x.baixo), alto: r.map((x) => x.alto) };
     };
-    const tracados = paineis.map((nome, k) => ({ rotulo: nome || serie, cor: paineis.length > 1 && k === 0 ? cinza : tinta, tracejada: paineis.length > 1 && k === 0 }));
-    const principal = peca_de_linhas(caixa, escuro, `${serie}, no fim da rodada, conforme o parâmetro`, tracados, { eixo_x: rotulo, eixo_y: serie, pontos: true });
-    principal.por(valores, paineis.map((_, k) => curva(tabelas.map((t) => finais(t, serie)[k]))));
+    const tracados: Tracado[] = paineis.map((nome, k) => ({ rotulo: nome || serie, cor: paineis.length > 1 && k === 0 ? cinza : tinta, tracejada: paineis.length > 1 && k === 0 }));
+    const curvas: Curva[] = paineis.map((_, k) => curva(tabelas.map((t) => finais(t, serie)[k])));
+    // as curvas do artigo para este parâmetro e esta série, no painel em que valem; o nível da véspera vem da primeira tabela
+    const lido = passo_lido(tabelas[0]), erros: string[] = [];
+    for (const ref of (experimento.modelo.referencias_de_parametro?.[parametro] ?? []).filter((r) => r.serie === serie)) {
+      paineis.forEach((nome, k) => {
+        if (!vale_no_painel(ref, experimento.valores, experimento.modelo.paineis?.[k])) return;
+        const vespera = resumir(tabelas[0].series[serie][k].map((r) => r[ref.vespera ?? 0])).media;
+        const { y, erro } = referencia_tracada(ref, valores, curvas[k].media, vespera, experimento.valores);
+        const aviso = ref.passo !== undefined && ref.passo !== lido ? ` (lido no ${tabelas[0].rotulos[ref.passo] ?? `passo ${ref.passo}`})` : "";
+        tracados.push({ rotulo: [ref.rotulo + aviso, paineis.length > 1 ? nome : ""].filter(Boolean).join(" · "), cor: tracados[k].cor, pontilhada: true });
+        curvas.push({ media: y as number[], baixo: y as number[], alto: y as number[] });
+        if (Number.isFinite(erro)) erros.push(escrito(erro));
+      });
+    }
+    const quando = tabelas[0].rotulos[lido] ?? `passo ${lido}`;
+    const principal = peca_de_linhas(caixa, escuro, `${serie}, no ${quando}, conforme o parâmetro`, tracados, { eixo_x: rotulo, eixo_y: serie, pontos: true });
+    principal.por(valores, curvas);
+    principal.erro.textContent = erros.length ? `erro médio vs. artigo: ${erros.join(", ")}` : "";
     pecas = [principal];
     if (paineis.length > 1) {
       const diferenca = peca_de_linhas(caixa, escuro, `Efeito conforme o parâmetro: ${serie}`, [{ rotulo: `${paineis[0]} menos ${paineis[paineis.length - 1]}`, cor: tinta }],
@@ -164,7 +187,7 @@ export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): v
     }
     el<HTMLButtonElement>("varredura_exportar").disabled = tabelas.length === 0;
     if (tabelas.length === 0) return;
-    const experimento = { motor: fonte.origem, id_modelo, modelo, valores: base, passos, extra: { varredura: { parametro, valores: valores_x.slice(0, tabelas.length) } } };
+    const experimento = { motor: fonte.origem, id_modelo, modelo, valores: base, passos, extra: { varredura: { parametro, valores: valores_x.slice(0, tabelas.length), passo_lido: passo_lido(tabelas[0]) } } };
     varredura = { experimento, parametro, valores: valores_x.slice(0, tabelas.length), tabelas };
     const series = Object.keys(tabelas[0].series), escolha = el<HTMLSelectElement>("varredura_serie"), antes = escolha.value;
     escolha.innerHTML = series.map((s) => `<option>${s}</option>`).join("");
@@ -173,6 +196,7 @@ export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): v
   }));
   el("varredura_serie").addEventListener("change", mostrar_varredura);
   el("varredura_faixa").addEventListener("change", mostrar_varredura);
+  el("varredura_passo").addEventListener("change", mostrar_varredura);
   lista.addEventListener("change", ajustar_faixa_do_parametro);
   el("varredura_exportar").addEventListener("click", async () => {
     if (!varredura) return;
@@ -212,6 +236,10 @@ export function montar_experimentos(contexto: Contexto): { ao_trocar_modelo(): v
     },
     definir_tema(escuro) {
       graficos.definir_tema(escuro);
+      mostrar_varredura();
+    },
+    ao_mudar_escala_do_artigo() {
+      graficos.atualizar();
       mostrar_varredura();
     },
   };

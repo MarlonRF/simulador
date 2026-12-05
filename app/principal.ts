@@ -16,7 +16,8 @@ import { montar_experimentos } from "./experimentos.ts";
 import { baixar, exportar_zip } from "./exportar.ts";
 import { gravar_mp4 } from "./exportar_video.ts";
 import { abrir_fonte } from "./fonte.ts";
-import { Graficos } from "./graficos.ts";
+import { Graficos, definir_escala_do_artigo } from "./graficos.ts";
+import type { EscalaDoArtigo } from "../nucleo/referencia.ts";
 import { Vista } from "./vista.ts";
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -139,7 +140,7 @@ fonte.ao_receber = (quadro) => {
   tabela.sementes = [semente_da_tela()];
   for (const nome of Object.keys(quadro.paineis[0].series)) tabela.series[nome] = tabela.paineis.map(() => [[]]);
   vista.preparar(tabela.paineis);
-  graficos.preparar(modelo, tabela);
+  graficos.preparar(modelo, tabela, valores);
   anterior = quadro;
   registrar(quadro);
   pedir_passo();
@@ -251,6 +252,11 @@ el("exportar_simulacao").addEventListener("click", async () => {
   await exportar_zip(`rodada_${id_modelo}_semente${semente_da_tela()}.zip`, { experimento, tabela, faixa: "min_max", imagens: await graficos.imagens() });
 });
 el("tema").addEventListener("change", () => definir_tema(el<HTMLInputElement>("tema").checked));
+el("artigo").addEventListener("change", () => {
+  definir_escala_do_artigo(el<HTMLSelectElement>("artigo").value as EscalaDoArtigo);
+  graficos.atualizar();
+  experimentos.ao_mudar_escala_do_artigo();
+});
 
 let tema_guardado: string | null = null;
 try { tema_guardado = localStorage.getItem("tema"); } catch { /* sem acesso: começa no claro */ }
