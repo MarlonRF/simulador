@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { preparar } from "../calibrar.ts";
 import { economia } from "../modelos/economia.ts";
-import { amostrar, chave, combinacoes, erro_do_artigo, grade, tamanho, vizinhos } from "../nucleo/calibracao.ts";
+import { amostrar, chave, combinacoes, erro_do_artigo, grade, perfil, tamanho, vizinhos } from "../nucleo/calibracao.ts";
+import { Sorteio } from "../nucleo/sorteio.ts";
 import type { Buscado } from "../nucleo/calibracao.ts";
 import type { Referencia } from "../nucleo/contrato.ts";
 import { ler_csv } from "../nucleo/tabela.ts";
@@ -41,6 +42,36 @@ test("a grade inteira quando cabe no número pedido, um sorteio sem repetição 
   assert.equal(nao_cabe.total, 209);
   assert.ok(nao_cabe.lista.length <= 20 && nao_cabe.lista.length > 15);
   assert.equal(new Set(nao_cabe.lista.map((c) => chave(["a", "b"], c))).size, nao_cabe.lista.length);
+});
+
+test("o perfil acha o mínimo do erro conforme um parâmetro, na grade e na nuvem", () => {
+  const curva = (x: number) => (x - 4) ** 2 + 1;
+  // uma grade: um parâmetro só variando, cada valor uma faixa, e a parábola é a própria curva
+  const exato = perfil(Array.from({ length: 11 }, (_, x): [number, number] => [x, curva(x)]), Infinity);
+  assert.equal(exato.contorno.length, 11);
+  assert.equal(exato.efeito, 36);
+  assert.ok(Math.abs(exato.r2 - 1) < 1e-9);
+  assert.ok(Math.abs(exato.minimo!.x - 4) < 1e-9 && Math.abs(exato.minimo!.erro - 1) < 1e-9, JSON.stringify(exato.minimo));
+  assert.ok(Math.abs(exato.ajuste!(7) - curva(7)) < 1e-9);
+  // uma nuvem: os outros parâmetros só pioram o erro; o contorno de baixo ainda acha o mínimo
+  const sorteio = new Sorteio(3);
+  const nuvem = Array.from({ length: 300 }, (): [number, number] => { const x = sorteio.uniforme(0, 10); return [x, curva(x) + 5 * sorteio.aleatorio() ** 3]; });
+  const p = perfil([...nuvem, [5, Infinity]]);
+  assert.equal(p.contorno.length, 15); // √300 passa de 15: o teto
+  assert.ok(p.minimo && p.minimo.x > 3 && p.minimo.x < 5, JSON.stringify(p.minimo));
+  assert.equal(perfil(nuvem.slice(0, 40)).contorno.length, 6); // poucas combinações, poucas faixas (√40)
+  // uma linha em zigue-zague: a parábola explica pouco dela, e não há mínimo declarado
+  const zigue = perfil(Array.from({ length: 12 }, (_, x): [number, number] => [x, 5 + (x % 2 ? 3 : 0) + 0.01 * (x - 6) ** 2]), Infinity);
+  assert.ok(zigue.r2 < 0.5 && zigue.minimo === null, `${zigue.r2}`);
+  assert.equal(exato.borda, null);
+  // erro sempre crescente: a parábola teria vértice dentro da faixa, mas o menor erro está no começo
+  const crescente = perfil(Array.from({ length: 10 }, (_, x): [number, number] => [x, Math.exp(x / 3)]));
+  assert.equal(crescente.minimo, null);
+  assert.equal(crescente.borda, "inicio");
+  assert.equal(perfil(Array.from({ length: 10 }, (_, x): [number, number] => [x, 10 - x])).borda, "fim");
+  // dois valores só: não dá para ajustar uma parábola
+  assert.equal(perfil([[1, 2], [2, 3], [1, 1.5]]).ajuste, null);
+  assert.deepEqual(perfil([]).contorno, []);
 });
 
 test("os vizinhos mexem um parâmetro por vez, um passo, sem sair da faixa", () => {

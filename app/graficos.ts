@@ -35,8 +35,12 @@ const TEMAS = {
 };
 type Tema = typeof TEMAS.claro;
 
-/** Uma linha de um gráfico: como se chama na legenda e como é traçada. Pontilhada é a curva de fora (o artigo), com um ponto em cada leitura. */
-export interface Tracado { rotulo: string; cor: string; tracejada?: boolean; pontilhada?: boolean }
+/**
+ * Uma linha de um gráfico: como se chama na legenda e como é traçada. Pontilhada é a curva de fora
+ * (o artigo), com um ponto em cada leitura. Solta é só pontos, sem linha (as combinações da
+ * calibração); esparsa liga os pontos por cima dos vazios, marcando cada um (o contorno delas).
+ */
+export interface Tracado { rotulo: string; cor: string; tracejada?: boolean; pontilhada?: boolean; solta?: boolean; esparsa?: boolean }
 /** Os valores de uma linha: a média e a faixa em volta dela. */
 export interface Curva { media: number[]; baixo: number[]; alto: number[] }
 
@@ -101,7 +105,7 @@ function nova_figura(el: HTMLElement, titulo: string, legenda: Tracado[], subtit
   lista.className = "legenda-do-grafico";
   for (const t of legenda) {
     const item = lista.appendChild(document.createElement("li")), amostra = item.appendChild(document.createElement("i"));
-    amostra.style.borderTop = `3px ${t.pontilhada ? "dotted" : t.tracejada ? "dashed" : "solid"} ${t.cor}`;
+    amostra.style.borderTop = `3px ${t.pontilhada || t.solta ? "dotted" : t.tracejada ? "dashed" : "solid"} ${t.cor}`;
     item.append(t.rotulo);
   }
   el.append(figura);
@@ -114,6 +118,8 @@ interface Eixos {
   /** O texto de cada marca do eixo horizontal. */
   rotulo_x?: (v: number) => string;
   faixa_x?: [number, number];
+  /** A escala vertical fixa; sem ela, a que cabe os dados. */
+  faixa_y?: [number, number];
   /** De quantos em quantos valores o eixo horizontal ganha uma marca. */
   marca_x?: number;
 }
@@ -145,11 +151,12 @@ function quadro_de_linhas(area: HTMLElement, tema: Tema, tracados: Tracado[], e:
         return [{ cor: t.cor, rotulo: t.rotulo, valor: escrito(c.media[i]) + faixa }];
       }),
     })),
-    scales: { x: { time: false, ...(e.faixa_x ? { range: e.faixa_x } : {}) } },
+    scales: { x: { time: false, ...(e.faixa_x ? { range: e.faixa_x } : {}) }, ...(e.faixa_y ? { y: { range: e.faixa_y } } : {}) },
     axes: eixos(tema, e),
     series: [{}, ...tracados.flatMap((t) => [
-      { stroke: t.cor, width: t.pontilhada ? 1.5 : 2.5, points: { show: !!e.pontos || !!t.pontilhada, size: 6, fill: t.cor },
-        ...(t.pontilhada ? { dash: [2, 4], spanGaps: true } : t.tracejada ? { dash: [8, 6] } : {}) }, invisivel, invisivel,
+      t.solta ? { stroke: `${t.cor}99`, paths: () => null, points: { show: true, size: 5, fill: `${t.cor}66`, stroke: `${t.cor}99`, width: 1 } }
+        : { stroke: t.cor, width: t.pontilhada ? 1.5 : 2.5, points: { show: !!e.pontos || !!t.pontilhada || !!t.esparsa, size: 6, fill: t.cor },
+          ...(t.pontilhada ? { dash: [2, 4], spanGaps: true } : t.tracejada ? { dash: [8, 6] } : {}), ...(t.esparsa ? { spanGaps: true } : {}) }, invisivel, invisivel,
     ])],
     bands: tracados.map((t, k) => ({ series: [3 * k + 2, 3 * k + 3] as [number, number], fill: `${t.cor}26` })),
   }, [[], ...tracados.flatMap(() => [[], [], []])], area);
@@ -159,7 +166,7 @@ function quadro_de_linhas(area: HTMLElement, tema: Tema, tracados: Tracado[], e:
   } };
 }
 
-/** Um gráfico de linhas avulso, com os dados postos por quem chama (a varredura usa este). */
+/** Um gráfico de linhas avulso, com os dados postos por quem chama (o erro conforme cada parâmetro, em Resultados). */
 export function peca_de_linhas(el: HTMLElement, escuro: boolean, titulo: string, tracados: Tracado[], e: Eixos & { pontos?: boolean }): Peca & { por: (x: number[], curvas: Curva[]) => void; erro: HTMLElement } {
   const { figura, areas, erro } = nova_figura(el, titulo, tracados);
   const { quadro, por } = quadro_de_linhas(areas[0], escuro ? TEMAS.escuro : TEMAS.claro, tracados, e);

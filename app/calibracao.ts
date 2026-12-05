@@ -9,7 +9,7 @@
  * combinações aparecem da de menor erro para a de maior; escolher uma roda o modelo com ela e
  * mostra os gráficos.
  */
-import { chave, combinacoes, nome_da_curva, numericos, referencias_do_painel, tamanho } from "../nucleo/calibracao.ts";
+import { chave, combinacoes, nome_da_curva, numericos, perfil, referencias_do_painel, tamanho } from "../nucleo/calibracao.ts";
 import type { Buscado, Combinacao, Erro } from "../nucleo/calibracao.ts";
 import type { Valores } from "../nucleo/contrato.ts";
 import type { Descricao } from "../nucleo/protocolo.ts";
@@ -21,7 +21,8 @@ import { baixar } from "./exportar.ts";
 import { executar } from "./experimentos.ts";
 import type { Contexto } from "./experimentos.ts";
 import { abrir_fonte } from "./fonte.ts";
-import { Graficos } from "./graficos.ts";
+import { Graficos, acompanhar_largura, ajustar_largura, peca_de_linhas } from "./graficos.ts";
+import type { Peca } from "./graficos.ts";
 
 /** Uma combinação testada. `valores` e `erros` seguem as listas `parametros` e `curvas` da busca; o JSON guarda Infinity e NaN como null. */
 interface Resultado { erro: number | null; erros: (number | null)[]; valores: number[]; sementes: number[] }
@@ -300,6 +301,58 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
       : "Nenhuma combinação ainda: rode a Calibração, ou abra um arquivo.";
     el<HTMLButtonElement>("resultados_rodar").disabled = el<HTMLButtonElement>("resultados_usar").disabled = !ordenados.length;
     mostrar_detalhe();
+    mostrar_perfis();
+  }
+
+  // ---------------------------------------------------------------- o erro conforme cada parâmetro
+
+  const caixa_perfis = el("resultados_perfis");
+  let perfis: Peca[] = [];
+  acompanhar_largura(caixa_perfis, () => perfis); // a aba pode estar escondida quando os gráficos nascem
+
+  /** Um gráfico por parâmetro que variou: o erro de cada combinação, o contorno de baixo e a parábola, do parâmetro que mais mexe no erro para o que menos mexe. */
+  function mostrar_perfis(): void {
+    for (const p of perfis) for (const q of p.quadros) q.destroy();
+    caixa_perfis.replaceChildren();
+    perfis = [];
+    const m = mostrada, { modelo, valores } = contexto.atual();
+    const validas = m ? melhores_de(m).filter((r): r is Resultado & { erro: number } => r.erro !== null) : [];
+    el("resultados_perfis_bloco").hidden = validas.length < 2;
+    if (!m || validas.length < 2) return;
+    // o eixo vertical corta no 90º percentil: as combinações que deram muito errado esmagariam o resto
+    const erros = validas.map((r) => r.erro).sort((a, b) => a - b), p90 = erros[Math.floor(0.9 * (erros.length - 1))];
+    const faixa_y: [number, number] = [erros[0] * 0.9, Math.max(p90, erros[0] * 1.2) * 1.05];
+    const escuro = contexto.escuro(), cores = escuro ? ["#6FB1EA", "#E58A95", "#F2F2F2"] : ["#1F6FB2", "#B23A48", "#1A1A1A"];
+    const no_modelo = m.parametros.map((nome) => !!modelo.parametros[nome]);
+    const por_parametro = m.parametros.flatMap((nome, k) => {
+      const p = modelo.parametros[nome];
+      const pares = validas.map((r) => ({ r, ponto: [r.valores[k], r.erro] as [number, number] })).sort((a, b) => a.ponto[0] - b.ponto[0]);
+      const pontos = pares.map(({ ponto }) => ponto);
+      if (!p || new Set(pontos.map(([x]) => x)).size < 2) return [];
+      // as combinações em que só este parâmetro mudou (os outros nos valores dos controles) dão a curva exata
+      const exatos = pares.filter(({ r }) => m.parametros.every((outro, j) => j === k || !no_modelo[j] || r.valores[j] === valores[outro])).map(({ ponto }) => ponto);
+      const exata = new Set(exatos.map(([x]) => x)).size >= 3;
+      return [{ rotulo: p.rotulo, pontos, exata, perfil: exata ? perfil(exatos, Infinity) : perfil(pontos) }];
+    }).sort((a, b) => b.perfil.efeito - a.perfil.efeito);
+    for (const { rotulo, pontos, exata, perfil: pf } of por_parametro) {
+      const no_contorno = new Set(pf.contorno); // o contorno guarda os próprios pares de `pontos`
+      const peca = peca_de_linhas(caixa_perfis, escuro, rotulo, [
+        { rotulo: "combinações", cor: cores[0], solta: true },
+        { rotulo: exata ? "só este parâmetro variando" : "menor erro de cada faixa", cor: cores[1], esparsa: true },
+        { rotulo: "parábola", cor: cores[2], tracejada: true },
+      ], { eixo_x: rotulo, eixo_y: "erro", faixa_y });
+      const linha = (y: number[]) => ({ media: y, baixo: y, alto: y }), x = pontos.map(([v]) => v);
+      peca.por(x, [linha(pontos.map(([, e]) => e)), linha(pontos.map((p) => (no_contorno.has(p) ? p[1] : NaN))), linha(x.map((v) => pf.ajuste?.(v) ?? NaN))]);
+      const explica = `a parábola explica ${Math.round(pf.r2 * 100)} % da linha`;
+      const plana = pf.efeito <= 0.01 * Math.min(...pf.contorno.map(([, e]) => e)); // a linha sobe e desce menos de 1 %
+      peca.erro.textContent = plana ? "a linha é plana: este parâmetro quase não mexe no erro"
+        : pf.minimo ? `mínimo estimado em ${escrito(pf.minimo.x)} (erro ${escrito(pf.minimo.erro)}; ${explica})`
+        : pf.borda ? `o menor erro está no ${pf.borda === "inicio" ? "começo" : "fim"} da faixa: o mínimo pode estar além dela`
+        : pf.ajuste && pf.r2 < 0.5 ? `a linha é irregular (${explica}): sem mínimo claro`
+        : pf.ajuste ? "a linha não desce e sobe: sem mínimo claro dentro da faixa" : "poucos valores para ajustar uma parábola";
+      perfis.push(peca);
+    }
+    ajustar_largura(perfis);
   }
 
   /** Os valores da configuração escolhida (os que diferem dos controles) e o erro de cada curva. */
@@ -391,6 +444,7 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
     },
     definir_tema(escuro) {
       graficos.definir_tema(escuro);
+      mostrar_perfis();
     },
     ao_mudar_escala_do_artigo() {
       graficos.atualizar();

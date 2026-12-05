@@ -198,6 +198,16 @@ Medido em 27/11/2026: a vila com 30 sementes × 16 antecedências × 2 valores d
 
 **Resultados.** Uma lista com as configurações da de menor erro para a de maior (até 300). Escolher uma mostra os valores que diferem dos controles e o erro de cada curva do artigo. **Mostrar gráficos** roda o modelo com aqueles parâmetros, nas mesmas sementes, e traz os gráficos com as curvas do artigo pontilhadas e o erro embaixo de cada título, nos dois painéis. **Usar nos controles** põe os valores nos controles e volta à Simulação. **Abrir arquivo** lê um `.json` baixado da Calibração ou o `.csv` da linha de comando.
 
+**O erro conforme cada parâmetro** (em Resultados): um gráfico por parâmetro que variou, erro no eixo vertical e o valor do parâmetro no horizontal, do parâmetro que mais mexe no erro para o que menos mexe.
+
+- Cada ponto é uma combinação. Como todos os parâmetros variaram juntos, os pontos formam uma nuvem: o erro de cada um também depende dos outros.
+- A linha liga o menor erro de cada faixa do parâmetro (o contorno de baixo da nuvem); são √n faixas, de 3 a 15, para cada faixa ter pontos bastantes. Onde ela desce mais é onde está o mínimo.
+- Se só um parâmetro variou (marque só ele na Calibração), as combinações em que os outros ficaram nos valores dos controles viram a linha exata, "só este parâmetro variando".
+- A tracejada é a parábola ajustada à linha por mínimos quadrados. O vértice dela é o "mínimo estimado" só quando a linha desce e sobe, o vértice cai dentro da faixa e a parábola explica ao menos metade da linha (R² ≥ 0,5); senão, o gráfico diz por quê: a linha é plana (o parâmetro quase não mexe no erro), irregular (poucas combinações, ou o erro não tem forma de U), ou o menor erro está numa ponta da faixa (vale estender a faixa daquele lado).
+- O eixo vertical corta no 90º percentil dos erros.
+
+Achado em 05/12/2026: o salário por kg produzido (`lam`) não mexe no erro (de 0,5 a 2, a linha é plana). Ele multiplica todo o dinheiro da economia, e as curvas do artigo em dólares são comparadas depois de ajustadas ao nível da véspera.
+
 **O erro** de uma combinação: a média das séries nas sementes, só no painel "Sem ajuda", comparada a cada curva do artigo que vale nele. O erro de uma curva é |artigo − simulação| médio nos pontos do artigo, dividido pelo nível médio das curvas da mesma figura; o erro total é a média desses erros relativos, uma curva um voto (0 é igual ao artigo). As curvas em dólares entram ajustadas ao nível da véspera, como nos gráficos. Uma combinação que dá NaN na simulação fica com erro infinito (no fim da lista). A Fig. 20 não entra.
 
 Medido em 05/12/2026 (Chrome, 8 núcleos lógicos, 7 operários, economia com 1000 trabalhadores): 28 combinações com 1 semente em 28 s, ou seja, 500 em uns 8 min; confirmar 7 com 5 sementes, 26 s (20 em uns 75 s).

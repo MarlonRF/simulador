@@ -68,6 +68,89 @@ export function vizinhos(base: Combinacao, buscados: Buscado[]): Combinacao[] {
   return lista;
 }
 
+/** O erro conforme um parâmetro, para achar onde ele é mínimo. */
+export interface Perfil {
+  /** [valor do parâmetro, menor erro da faixa], em ordem de valor: o contorno de baixo da nuvem de pontos. */
+  contorno: [number, number][];
+  /** O maior menos o menor erro do contorno: quanto o parâmetro mexe no erro. */
+  efeito: number;
+  /** A parábola ajustada ao contorno, com 3 pontos ou mais nele. */
+  ajuste: ((x: number) => number) | null;
+  /** Quanto da variação do contorno a parábola explica (o R², de 0 a 1). */
+  r2: number;
+  /**
+   * O vértice da parábola, se ela abre para cima, explica ao menos metade do contorno, o vértice
+   * cai dentro da faixa com erro positivo e o menor erro do contorno não está numa ponta.
+   */
+  minimo: { x: number; erro: number } | null;
+  /** A ponta da faixa onde está o menor erro do contorno, se estiver numa: o mínimo pode estar além dela. */
+  borda: "inicio" | "fim" | null;
+}
+
+/**
+ * O erro conforme um parâmetro. `pontos` são [valor, erro] de cada combinação; os erros infinitos
+ * ficam de fora. Com até 2 × `faixas` valores distintos (uma grade), cada valor é uma faixa; senão,
+ * `faixas` faixas de largura igual. Sem `faixas`, √n, de 3 a 15: com poucas combinações, faixas
+ * demais ficam com um ponto só, e o contorno vira ruído. `Infinity` faz de cada valor uma faixa
+ * (um parâmetro só variando: o contorno é a curva exata). O ponto de menor erro de cada faixa entra
+ * no contorno, e a parábola é ajustada a ele por mínimos quadrados. O vértice só conta como mínimo
+ * se o contorno desce e sobe de verdade: uma curva sempre crescente também ganha uma parábola com
+ * vértice dentro da faixa, e aí o mínimo de fato está na ponta (ou além dela).
+ */
+export function perfil(pontos: [number, number][], faixas?: number): Perfil {
+  const validos = pontos.filter(([x, e]) => Number.isFinite(x) && Number.isFinite(e));
+  if (!validos.length) return { contorno: [], efeito: 0, ajuste: null, r2: NaN, minimo: null, borda: null };
+  faixas ??= Math.max(3, Math.min(15, Math.round(Math.sqrt(validos.length))));
+  const xs = validos.map(([x]) => x), menor = Math.min(...xs), maior = Math.max(...xs);
+  const distintos = [...new Set(xs)].sort((a, b) => a - b);
+  const faixa_de = distintos.length <= 2 * faixas
+    ? (x: number) => distintos.indexOf(x)
+    : (x: number) => Math.min(faixas! - 1, Math.floor(((x - menor) / (maior - menor)) * faixas!));
+  const melhor = new Map<number, [number, number]>();
+  for (const p of validos) {
+    const k = faixa_de(p[0]), atual = melhor.get(k);
+    if (!atual || p[1] < atual[1]) melhor.set(k, p);
+  }
+  const contorno = [...melhor.values()].sort((a, b) => a[0] - b[0]), erros = contorno.map(([, e]) => e);
+  const onde = erros.indexOf(Math.min(...erros));
+  const borda = contorno.length < 2 ? null : onde === 0 ? "inicio" : onde === contorno.length - 1 ? "fim" : null;
+  const ajuste = parabola(contorno);
+  // R² = 1 − (o que sobra fora da parábola) / (a variação do contorno em volta da média)
+  const media = erros.reduce((s, e) => s + e, 0) / erros.length;
+  const total = erros.reduce((s, e) => s + (e - media) ** 2, 0), sobra = ajuste ? contorno.reduce((s, [x, e]) => s + (e - ajuste.valor(x)) ** 2, 0) : NaN;
+  const r2 = !ajuste ? NaN : total > 0 ? 1 - sobra / total : 1;
+  let minimo: Perfil["minimo"] = null;
+  if (ajuste && ajuste.a > 0 && !borda && r2 >= 0.5) {
+    const x = -ajuste.b / (2 * ajuste.a), erro = ajuste.valor(x);
+    if (x >= menor && x <= maior && erro > 0) minimo = { x, erro };
+  }
+  return { contorno, efeito: Math.max(...erros) - Math.min(...erros), ajuste: ajuste?.valor ?? null, r2, minimo, borda };
+}
+
+/**
+ * A parábola y = a·x² + b·x + c mais perto dos pontos (mínimos quadrados). A conta é feita em x
+ * centrado e escalado, para não perder precisão com valores grandes, e volta para x no fim.
+ */
+function parabola(pontos: [number, number][]): { a: number; b: number; valor: (x: number) => number } | null {
+  if (pontos.length < 3) return null;
+  const xs = pontos.map(([x]) => x), m = xs.reduce((s, x) => s + x, 0) / xs.length;
+  const s = (Math.max(...xs) - Math.min(...xs)) / 2 || 1;
+  // as somas das equações normais, em t = (x − m) / s
+  const S = [0, 0, 0, 0, 0], T = [0, 0, 0];
+  for (const [x, y] of pontos) {
+    const t = (x - m) / s;
+    for (let k = 0; k < 5; k++) S[k] += t ** k;
+    for (let k = 0; k < 3; k++) T[k] += y * t ** k;
+  }
+  // [S4 S3 S2; S3 S2 S1; S2 S1 S0] · [A B C] = [T2 T1 T0], pela regra de Cramer
+  const det = (a: number[], b: number[], c: number[]) => a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+  const l1 = [S[4], S[3], S[2]], l2 = [S[3], S[2], S[1]], l3 = [S[2], S[1], S[0]], D = det(l1, l2, l3);
+  if (Math.abs(D) < 1e-12) return null; // os pontos estão quase todos no mesmo x
+  const coluna = (l: number[], k: number, v: number) => l.map((x, i) => (i === k ? v : x));
+  const [A, B, C] = [0, 1, 2].map((k) => det(coluna(l1, k, T[2]), coluna(l2, k, T[1]), coluna(l3, k, T[0])) / D);
+  return { a: A / s ** 2, b: B / s - (2 * A * m) / s ** 2, valor: (x) => { const t = (x - m) / s; return A * t * t + B * t + C; } };
+}
+
 /** As curvas do artigo que valem no primeiro painel do modelo (na economia, "Sem ajuda"). */
 export function referencias_do_painel(modelo: Pick<Modelo<any>, "graficos" | "paineis">, valores: Valores): Referencia[] {
   return (modelo.graficos ?? []).flatMap((g) => g.referencias ?? []).filter((r) => vale_no_painel(r, valores, modelo.paineis?.[0]));

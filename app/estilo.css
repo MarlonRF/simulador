@@ -71,6 +71,11 @@ progress { accent-color: var(--azul); width: 160px; }
   content: attr(data-ajuda); position: absolute; z-index: 20; top: 100%; left: 0; right: 0; max-width: 360px; margin-top: 2px; padding: 8px 10px;
   background: var(--tinta); color: var(--papel); border-radius: 6px; font-size: 12px; font-weight: 400; line-height: 1.45; text-align: left;
 }
+/* no cabeçalho, nas barras de botões e na tabela de faixas, a explicação abre embaixo do próprio "?":
+   para a direita, menos no cabeçalho, que fica no lado direito da tela */
+header .ajuda, .barra .ajuda, .faixas .ajuda { position: relative; }
+:is(.barra, .faixas) .ajuda:is(:hover, :focus)::after { left: -8px; right: auto; width: max-content; max-width: min(360px, 80vw); }
+header .ajuda:is(:hover, :focus)::after { left: auto; right: -8px; width: max-content; max-width: min(360px, 80vw); }
 /* as caixinhas que acompanham o cursor: nos gráficos e no mapa */
 .dica, #ficha {
   position: absolute; z-index: 15; pointer-events: none; padding: 6px 9px; background: var(--tinta); color: var(--papel);
@@ -130,6 +135,7 @@ th { font-weight: 600; color: var(--suave); }
 .faixas td:nth-child(2) { text-align: left; }
 .faixas th.grupo[colspan] { text-align: left; border-left: 0; color: var(--tinta); padding-top: 12px; }
 #resultados_lista { max-width: 100%; }
+#resultados_perfis_bloco > summary { cursor: pointer; font-weight: 600; font-size: 15px; margin: 14px 0 4px; }
 .resultados th[colspan] { text-align: center; border-left: 1px solid var(--borda); }
 
 /* os gráficos */

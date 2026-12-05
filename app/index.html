@@ -11,7 +11,7 @@
     <h1>Simulador de agentes</h1>
     <label>Modelo <select id="modelo"></select></label>
     <span id="motor"></span>
-    <label title="As curvas do artigo, pontilhadas em cima dos gráficos. As em dólares podem ser ajustadas para começar no nível que a simulação tem na véspera da enchente, ou ficar nos dólares do artigo.">curvas do artigo
+    <label title="Mostra, pontilhadas em cima dos gráficos, as curvas das Figs. 11 a 19 de Naqvi e Rehm (2014), para comparar com a simulação. As curvas de dinheiro (renda, preço, poupança) estão em dólares no artigo e em moeda no simulador. Ajustadas ao nível da véspera: cada uma é multiplicada para começar onde a simulação está no dia antes da enchente, e a comparação é só da forma (é assim que o erro é medido). Em dólares do artigo: os números do artigo como estão. Ocultas: tira as curvas.">curvas do artigo
       <select id="artigo">
         <option value="pre_choque">ajustadas ao nível da véspera</option>
         <option value="dolares">em dólares do artigo</option>
@@ -85,7 +85,7 @@
         <p id="calibracao_indisponivel" class="nota" hidden></p>
         <div class="rolagem"><table id="calibracao_faixas" class="resultados faixas"></table></div>
         <div class="barra">
-          <strong>1. Sortear</strong>
+          <strong title="Primeira etapa: roda as combinações da tabela acima (a grade inteira, ou um sorteio nela) e mede o erro de cada uma. Com 1 semente é rápido e serve para separar as combinações boas das ruins.">1. Sortear</strong>
           <label title="Se a grade (todas as combinações das faixas) couber neste número, ela roda inteira; senão, este número de combinações é sorteado nas faixas, todos os parâmetros variando ao mesmo tempo, espalhados para cobrir cada faixa por igual.">combinações <input id="calibracao_n" type="number" min="1" max="100000" step="1" value="500"></label>
           <label title="Cada combinação roda nestas sementes e o erro é medido na média delas. Com 1, a etapa é rápida e serve para separar as combinações boas das ruins; a etapa 2 confirma as melhores com mais sementes. As sementes são 0, 1, 2…">sementes por combinação <input id="calibracao_sementes" type="number" min="1" max="30" step="1" value="1"></label>
           <button id="calibracao_rodar" class="principal">Começar</button>
@@ -93,7 +93,7 @@
           <progress id="calibracao_progresso" max="1" value="0" hidden></progress>
         </div>
         <div class="barra">
-          <strong>2. Confirmar</strong>
+          <strong title="Segunda etapa, depois da primeira: pega as combinações de menor erro já guardadas e roda cada uma de novo com mais sementes. Uma semente só tem muito acaso, e uma combinação pode ter ido bem por sorte; com mais sementes, o erro fica confiável. Em Resultados, a combinação passa a valer pelo erro desta rodada.">2. Confirmar</strong>
           <label title="Quantas das melhores combinações guardadas rodam de novo, com mais sementes. Uma semente só tem muito acaso: uma combinação pode ter ido bem por sorte.">as melhores <input id="confirmar_n" type="number" min="1" max="1000" step="1" value="20"></label>
           <label title="Com quantas sementes cada uma roda de novo. Na aba Resultados, a combinação passa a valer pelo erro desta rodada.">com sementes <input id="confirmar_sementes" type="number" min="2" max="30" step="1" value="5"></label>
           <button id="confirmar_rodar">Confirmar</button>
@@ -110,7 +110,7 @@
       <section id="painel_resultados" role="tabpanel" aria-labelledby="aba_resultados" hidden>
         <p class="nota">As combinações testadas na Calibração, da de menor erro para a de maior. Escolha uma e mostre os gráficos: a simulação roda com aqueles parâmetros, nas mesmas sementes, e cada gráfico traz a curva do artigo pontilhada e o erro embaixo do título.</p>
         <div class="barra">
-          <label>configuração <select id="resultados_lista"></select></label>
+          <label title="As combinações testadas na Calibração, da de menor erro para a de maior. O número depois do erro diz com quantas sementes ele foi medido.">configuração <select id="resultados_lista"></select></label>
           <button id="resultados_rodar" class="principal" disabled>Mostrar gráficos</button>
           <button id="resultados_cancelar" hidden>Cancelar</button>
           <progress id="resultados_progresso" max="1" value="0" hidden></progress>
@@ -119,6 +119,11 @@
           <input id="resultados_arquivo" type="file" accept=".json,.csv,application/json,text/csv" hidden>
         </div>
         <p id="resultados_estado" class="nota" aria-live="polite"></p>
+        <details id="resultados_perfis_bloco" open>
+          <summary>O erro conforme cada parâmetro</summary>
+          <p class="nota">Um gráfico por parâmetro que variou, do que mais mexe no erro para o que menos mexe. Cada ponto é uma combinação testada. A linha liga o menor erro achado em cada faixa do parâmetro: onde ela desce mais é onde está o mínimo. A tracejada é a parábola ajustada a essa linha; quando a linha desce e sobe e a parábola explica ao menos metade dela, o vértice é o mínimo estimado. Como todos os parâmetros variaram juntos, os pontos formam uma nuvem: o erro de cada um também depende dos outros, e com poucas combinações a linha fica irregular (são precisas centenas). Para a curva exata de um parâmetro, marque só ele na Calibração: as combinações em que só ele mudou, com os outros nos valores dos controles, viram a linha "só este parâmetro variando". O eixo vertical corta no 90º percentil dos erros, para os piores não esmagarem o gráfico.</p>
+          <div id="resultados_perfis" class="graficos"></div>
+        </details>
         <div class="rolagem"><table id="resultados_detalhe" class="resultados"></table></div>
         <div id="resultados_graficos" class="graficos"></div>
       </section>

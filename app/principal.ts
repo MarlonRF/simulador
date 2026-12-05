@@ -12,7 +12,7 @@ import type { Descricao, Quadro } from "../nucleo/protocolo.ts";
 import type { Tabela } from "../nucleo/tabela.ts";
 import { anotar, nova_tabela } from "./conjunto.ts";
 import { montar_calibracao } from "./calibracao.ts";
-import { montar_controles } from "./controles.ts";
+import { montar_controles, selo_de_ajuda } from "./controles.ts";
 import { montar_experimentos } from "./experimentos.ts";
 import { baixar, exportar_zip } from "./exportar.ts";
 import { gravar_mp4 } from "./exportar_video.ts";
@@ -25,6 +25,13 @@ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as
 const hex = (cor: number) => `#${cor.toString(16).padStart(6, "0")}`;
 const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 });
 const semente_da_tela = () => el<HTMLInputElement>("semente").valueAsNumber || 0;
+
+// as explicações escritas em `title` no HTML viram o "?" dos parâmetros: o title só aparece para
+// quem para o mouse em cima e espera, e quase ninguém sabe que ele está lá
+for (const alvo of document.querySelectorAll<HTMLElement>("[title]")) {
+  alvo.after(selo_de_ajuda(alvo.title));
+  alvo.removeAttribute("title");
+}
 
 function avisar(mensagem: string): void {
   el("aviso").textContent = mensagem;
