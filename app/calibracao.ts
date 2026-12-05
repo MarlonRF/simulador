@@ -1,10 +1,13 @@
 /**
  * As abas Calibração e Resultados. Na Calibração, uma tabela com os parâmetros numéricos do modelo
  * (varia ou não, mínimo, máximo, passo) define as combinações a testar: a grade inteira, se couber
- * no número pedido, ou um sorteio nela. Cada combinação roda num operário (calibracao.worker.ts),
- * vários ao mesmo tempo, e o erro contra as curvas do artigo é guardado no navegador assim que
- * chega: parar e começar de novo continua de onde parou. Em Resultados, as combinações aparecem da
- * de menor erro para a de maior; escolher uma roda o modelo com ela e mostra os gráficos.
+ * no número pedido, ou um sorteio nela. A busca tem duas etapas: as combinações da tabela com
+ * poucas sementes (rápido, separa as boas das ruins), e depois as melhores de novo com mais
+ * sementes (tira a sorte de uma semente só). Cada combinação roda num operário
+ * (calibracao.worker.ts), vários ao mesmo tempo, e o erro contra as curvas do artigo é guardado no
+ * navegador assim que chega: parar e começar de novo continua de onde parou. Em Resultados, as
+ * combinações aparecem da de menor erro para a de maior; escolher uma roda o modelo com ela e
+ * mostra os gráficos.
  */
 import { chave, combinacoes, nome_da_curva, numericos, referencias_do_painel, tamanho } from "../nucleo/calibracao.ts";
 import type { Buscado, Combinacao, Erro } from "../nucleo/calibracao.ts";
@@ -37,6 +40,19 @@ const escrito = (v: number | null | undefined) => (typeof v === "number" && Numb
 const grande = (n: number) => (n < 1e7 ? n.toLocaleString("pt-BR") : n.toExponential(1).replace(".", ",").replace(/e\+?(\d+)/, " × 10^$1"));
 const duracao = (s: number) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1).replace(".", ",")} h`);
 const erro_de = (r: Resultado) => r.erro ?? Infinity;
+
+/**
+ * Cada combinação uma vez, da de menor erro para a de maior. Uma combinação rodada em mais de um
+ * número de sementes (sorteada com 1, confirmada com 5) vale pela rodada com mais sementes.
+ */
+function melhores_de(b: Busca): Resultado[] {
+  const por_combinacao = new Map<string, Resultado>();
+  for (const r of b.resultados) {
+    const k = r.valores.join(), outro = por_combinacao.get(k);
+    if (!outro || r.sementes.length > outro.sementes.length) por_combinacao.set(k, r);
+  }
+  return [...por_combinacao.values()].sort((x, y) => erro_de(x) - erro_de(y));
+}
 const guardado = (id_modelo: string) => `calibracao:${id_modelo}`;
 
 /** Roda as combinações em vários operários ao mesmo tempo; para logo se `cancelado()` ficar verdadeiro. */
@@ -67,7 +83,7 @@ function avaliar_em_paralelo(pedidos: Omit<PedidoDeAvaliacao, "indice">[], cance
 export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): void; ao_mudar_valores(): void; definir_tema(escuro: boolean): void; ao_mudar_escala_do_artigo(): void } {
   let busca: Busca | null = null; // a do modelo escolhido, guardada no navegador
   let mostrada: Busca | null = null; // a da lista de Resultados: a guardada, ou a de um arquivo aberto
-  let segundos_por_combinacao = NaN; // medido na última rodada, para estimar a próxima
+  let segundos_por_semente = NaN; // medido na última rodada, para estimar a próxima
   const graficos = new Graficos(el("resultados_graficos"));
 
   // ---------------------------------------------------------------- a busca guardada
@@ -171,12 +187,14 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
       linha.classList.toggle("parado", !varia);
       linha.querySelector(".quantos")!.textContent = varia ? grande(tamanho({ nome: "", min: campo("min"), max: campo("max"), passo: campo("passo") })) : "1";
     }
-    if (el("calibracao_rodar").hasAttribute("disabled")) return; // rodando: a linha de estado é do progresso
+    if (!el<HTMLButtonElement>("calibracao_cancelar").hidden || !el<HTMLButtonElement>("confirmar_cancelar").hidden) return; // rodando: a linha de estado é do progresso
     try {
-      const lista = buscados(), n = pedidas(), total = lista.reduce((p, b) => p * tamanho(b), 1);
+      const lista = buscados(), n = pedidas(), total = lista.reduce((p, b) => p * tamanho(b), 1), quantas = Math.min(total, n);
       const plano = !lista.length ? "Nenhum parâmetro marcado: marque os que devem variar."
         : `${lista.length} parâmetros variando; a grade tem ${grande(total)} combinações: ` + (total <= n ? "roda inteira." : `serão sorteadas ${grande(n)}, espalhadas pelas faixas.`);
-      const tempo = Number.isFinite(segundos_por_combinacao) ? ` Na última rodada, uma combinação a cada ${duracao(segundos_por_combinacao)}: ${grande(Math.min(total, n))} levam uns ${duracao(segundos_por_combinacao * Math.min(total, n))}.` : "";
+      const s = sementes("calibracao_sementes").length;
+      const tempo = Number.isFinite(segundos_por_semente)
+        ? ` Pelo ritmo da última rodada, ${grande(quantas)} combinações com ${s} ${s > 1 ? "sementes" : "semente"} levam uns ${duracao(segundos_por_semente * quantas * s)}.` : "";
       el("calibracao_estado").textContent = plano + tempo + guardadas();
     } catch (erro) {
       el("calibracao_estado").textContent = erro instanceof Error ? erro.message : String(erro);
@@ -184,44 +202,69 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
   }
 
   const pedidas = () => Math.max(1, Math.round(el<HTMLInputElement>("calibracao_n").valueAsNumber || 1));
-  const sementes = () => Array.from({ length: Math.max(1, Math.min(30, Math.round(el<HTMLInputElement>("calibracao_sementes").valueAsNumber || 1))) }, (_, k) => k);
+  const sementes = (id: string) => Array.from({ length: Math.max(1, Math.min(30, Math.round(el<HTMLInputElement>(id).valueAsNumber || 1))) }, (_, k) => k);
   const guardadas = () => {
-    const n = busca?.resultados.length ?? 0;
-    return n ? ` Guardadas neste navegador: ${grande(n)} combinações, melhor erro ${escrito(Math.min(...busca!.resultados.map(erro_de)))}.` : "";
+    const todas = busca ? melhores_de(busca) : [];
+    return todas.length ? ` Guardadas neste navegador: ${grande(todas.length)} combinações, melhor erro ${escrito(todas[0].erro)} (${todas[0].sementes.length} ${todas[0].sementes.length > 1 ? "sementes" : "semente"}).` : "";
   };
 
   tabela.addEventListener("input", resumir_faixas);
   el("calibracao_n").addEventListener("input", resumir_faixas);
+  el("calibracao_sementes").addEventListener("input", resumir_faixas);
 
   // ---------------------------------------------------------------- rodar
 
-  el("calibracao_rodar").addEventListener("click", () => executar("calibracao", contexto, async (progresso, cancelado) => {
-    const { id_modelo, modelo, valores } = contexto.atual();
-    if (!busca || !busca.curvas.length) throw new Error("este modelo não tem curvas do artigo para comparar");
-    const lista = buscados();
-    if (!lista.length) throw new Error("marque pelo menos um parâmetro para variar");
-    const atual = busca, nomes = atual.parametros, s = sementes(), base = structuredClone(valores);
+  /**
+   * Roda as combinações em `sementes` (por cima dos controles de agora), guarda cada resultado assim
+   * que chega e conta o andamento na linha de estado. As já feitas nessas sementes são puladas.
+   */
+  async function rodar_lista(combinacoes_: Combinacao[], s: number[], progresso: (feito: number) => void, cancelado: () => boolean, ja_feitas_texto: string): Promise<void> {
+    const { id_modelo, valores } = contexto.atual(), atual = busca!, nomes = atual.parametros, base = structuredClone(valores);
     const feitas = new Set(atual.resultados.map((r) => `${r.valores.join()}|${r.sementes.join()}`));
-    const todas = combinacoes(lista, pedidas(), 1).lista.map((c): Combinacao => ({ ...Object.fromEntries(nomes.map((n) => [n, base[n] as number])), ...c }));
-    const novas = todas.filter((c) => !feitas.has(`${chave(nomes, c)}|${s.join()}`));
+    const novas = combinacoes_.filter((c) => !feitas.has(`${chave(nomes, c)}|${s.join()}`));
     const estado = el("calibracao_estado"), inicio = performance.now();
-    if (!novas.length) return void (estado.textContent = `As ${grande(todas.length)} combinações desta tabela já estão feitas.` + guardadas());
-    estado.textContent = `${grande(todas.length - novas.length)} já feitas; rodando ${grande(novas.length)}… (a primeira demora: cada operário roda ${s.length} simulações inteiras)`;
-    let n = 0, melhor = Math.min(Infinity, ...atual.resultados.map(erro_de)), coube = true;
+    if (!novas.length) return void (estado.textContent = ja_feitas_texto + guardadas());
+    estado.textContent = `${grande(combinacoes_.length - novas.length)} já feitas; rodando ${grande(novas.length)} com ${s.length} ${s.length > 1 ? "sementes" : "semente"}… (a primeira demora: cada operário roda ${s.length} ${s.length > 1 ? "simulações inteiras" : "simulação inteira"})`;
+    let n = 0, melhor = Infinity, coube = true;
     await avaliar_em_paralelo(novas.map((c) => ({ id_modelo, valores: { ...base, ...c }, sementes: s })), cancelado, (indice, erro) => {
       const nulo = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : null);
       atual.resultados.push({ erro: nulo(erro.total), erros: atual.curvas.map((c) => nulo(erro.por_curva[c])), valores: nomes.map((nome) => novas[indice][nome]), sementes: s });
       coube = guardar();
       melhor = Math.min(melhor, erro.total);
-      segundos_por_combinacao = (performance.now() - inicio) / 1000 / ++n;
+      segundos_por_semente = (performance.now() - inicio) / 1000 / ++n / s.length; // por semente, para estimar com outro número delas
       progresso(n / novas.length);
-      estado.textContent = `${grande(n)} de ${grande(novas.length)} · uma a cada ${duracao(segundos_por_combinacao)} · faltam uns ${duracao(segundos_por_combinacao * (novas.length - n))} · melhor erro ${escrito(melhor)}`
+      estado.textContent = `${grande(n)} de ${grande(novas.length)} · faltam uns ${duracao(segundos_por_semente * s.length * (novas.length - n))} · melhor erro nesta rodada ${escrito(melhor)}`
         + (coube ? "" : " · o navegador não tem mais espaço: baixe os resultados para não perder os próximos");
     });
     estado.textContent = (cancelado() ? `Parado: ${grande(n)} de ${grande(novas.length)} feitas.` : `Pronto: ${grande(n)} combinações em ${duracao((performance.now() - inicio) / 1000)}.`)
       + guardadas() + " Veja-as na aba Resultados.";
     atualizar_botoes();
     if (mostrada === null || mostrada === atual) mostrar_lista(atual);
+  }
+
+  const conferir_busca = () => {
+    if (!busca || !busca.curvas.length) throw new Error("este modelo não tem curvas do artigo para comparar");
+  };
+
+  // etapa 1: as combinações da tabela, com poucas sementes, para separar as boas das ruins
+  el("calibracao_rodar").addEventListener("click", () => executar("calibracao", contexto, async (progresso, cancelado) => {
+    conferir_busca();
+    const lista = buscados();
+    if (!lista.length) throw new Error("marque pelo menos um parâmetro para variar");
+    const { valores } = contexto.atual(), nomes = busca!.parametros;
+    const todas = combinacoes(lista, pedidas(), 1).lista.map((c): Combinacao => ({ ...Object.fromEntries(nomes.map((n) => [n, valores[n] as number])), ...c }));
+    await rodar_lista(todas, sementes("calibracao_sementes"), progresso, cancelado, `As ${grande(todas.length)} combinações desta tabela já estão feitas.`);
+  }));
+
+  // etapa 2: as melhores de novo, com mais sementes, para tirar a sorte de uma semente só
+  el("confirmar_rodar").addEventListener("click", () => executar("confirmar", contexto, async (progresso, cancelado) => {
+    conferir_busca();
+    const s = sementes("confirmar_sementes"), quantas = Math.max(1, Math.round(el<HTMLInputElement>("confirmar_n").valueAsNumber || 1));
+    const melhores = melhores_de(busca!).filter((r) => r.erro !== null).slice(0, quantas);
+    if (!melhores.length) throw new Error("ainda não há combinações para confirmar: comece pela etapa 1");
+    const nomes = busca!.parametros;
+    await rodar_lista(melhores.map((r) => Object.fromEntries(nomes.map((n, k) => [n, r.valores[k]]))), s, progresso, cancelado,
+      `As ${melhores.length} melhores já estão confirmadas com ${s.length} sementes.`);
   }));
 
   function atualizar_botoes(): void {
@@ -244,15 +287,16 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
   // ---------------------------------------------------------------- resultados
 
   const lista = el<HTMLSelectElement>("resultados_lista");
-  const ordem = () => (mostrada ? [...mostrada.resultados].sort((a, b) => erro_de(a) - erro_de(b)).slice(0, NA_LISTA) : []);
   let ordenados: Resultado[] = [];
 
   function mostrar_lista(b: Busca, origem = "guardadas neste navegador"): void {
     mostrada = b;
-    ordenados = ordem();
-    lista.innerHTML = ordenados.map((r, k) => `<option value="${k}">${k + 1}º · erro ${escrito(r.erro)}</option>`).join("");
-    el("resultados_estado").textContent = b.resultados.length
-      ? `${grande(b.resultados.length)} combinações ${origem}` + (ordenados.length < b.resultados.length ? `; a lista traz as ${ordenados.length} de menor erro.` : ".")
+    const todas = melhores_de(b);
+    ordenados = todas.slice(0, NA_LISTA);
+    lista.innerHTML = ordenados.map((r, k) => `<option value="${k}">${k + 1}º · erro ${escrito(r.erro)} · ${r.sementes.length} ${r.sementes.length > 1 ? "sementes" : "semente"}</option>`).join("");
+    el("resultados_estado").textContent = todas.length
+      ? `${grande(todas.length)} combinações ${origem}` + (ordenados.length < todas.length ? `; a lista traz as ${ordenados.length} de menor erro.` : ".")
+        + " Uma combinação confirmada com mais sementes aparece só com o erro da confirmação."
       : "Nenhuma combinação ainda: rode a Calibração, ou abra um arquivo.";
     el<HTMLButtonElement>("resultados_rodar").disabled = el<HTMLButtonElement>("resultados_usar").disabled = !ordenados.length;
     mostrar_detalhe();
@@ -334,7 +378,7 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
       el("calibracao_indisponivel").hidden = !(remoto || sem_curvas);
       el("calibracao_indisponivel").textContent = remoto ? "A calibração roda só os modelos em TypeScript do próprio aplicativo, não um motor externo (?motor=)."
         : "Este modelo não tem curvas do artigo para comparar: a calibração não tem o que medir.";
-      el<HTMLButtonElement>("calibracao_rodar").disabled = remoto || sem_curvas;
+      el<HTMLButtonElement>("calibracao_rodar").disabled = el<HTMLButtonElement>("confirmar_rodar").disabled = remoto || sem_curvas;
       atualizar_botoes();
       resumir_faixas();
       // ponytail: só limpa a tela; trocar o tema depois redesenha os gráficos do modelo anterior até a próxima rodada

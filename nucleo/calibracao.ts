@@ -101,17 +101,21 @@ export function erro_do_artigo(refs: Referencia[], media: Record<string, number[
   return { total: erros.length && erros.every(Number.isFinite) ? erros.reduce((s, e) => s + e, 0) / erros.length : Infinity, por_curva };
 }
 
-/** Roda o primeiro painel do modelo nas sementes, tira a média das séries que o artigo tem, e mede o erro. */
+/**
+ * Roda o primeiro painel do modelo nas sementes, tira a média das séries que o artigo tem, e mede o
+ * erro. A rodada para no último ponto do artigo: os passos depois dele não entram na conta.
+ */
 export function avaliar(modelo: Modelo<any>, valores: Valores, sementes: number[]): Erro {
   if (modelo.passos === undefined) throw new Error(`o modelo "${modelo.nome}" não tem fim: a busca precisa de um`);
   const refs = referencias_do_painel(modelo, valores), series = [...new Set(refs.map((r) => r.serie))];
+  const ultimo = Math.max(0, ...refs.flatMap((r) => r.pontos.map(([passo]) => passo)));
   const media: Record<string, number[]> = Object.fromEntries(series.map((s) => [s, []]));
   for (const semente of sementes) {
     const rodada = new Rodada({ ...modelo, paineis: modelo.paineis?.slice(0, 1) }, valores, semente);
     for (let t = 0; ; t++) {
       const agora = rodada.series()[0].series;
       for (const s of series) media[s][t] = (media[s][t] ?? 0) + agora[s] / sementes.length;
-      if (rodada.terminou) break;
+      if (rodada.terminou || t >= ultimo) break;
       rodada.passo();
     }
   }

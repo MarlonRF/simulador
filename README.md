@@ -192,15 +192,15 @@ Medido em 27/11/2026: a vila com 30 sementes × 16 antecedências × 2 valores d
 **Calibração.** Uma tabela com todos os parâmetros numéricos do modelo. Em cada linha: **varia** (marcado, o parâmetro entra na busca; desmarcado, fica no valor dos controles ao lado), **mínimo**, **máximo** e **passo**; a coluna **valores** diz quantos valores a faixa dá. Começam desmarcados `trabalhadores` e `dias simulados antes da enchente` (só mudam o custo) e a `queda da produção` (solta, a busca foge da enchente do artigo).
 
 - **combinações**: se a grade (todas as combinações das faixas) couber neste número, ela roda inteira; senão, este número de combinações é sorteado nela (hipercubo latino: cada parâmetro visita, uma vez cada, as N fatias iguais da faixa, em ordem sorteada). A linha de estado diz o tamanho da grade e, depois da primeira rodada, quanto tempo a próxima vai levar.
-- **sementes por combinação** (padrão 3): o erro é medido na média delas, porque uma rodada só tem muito acaso.
-- As combinações rodam em vários operários ao mesmo tempo (um por núcleo da máquina, menos um para a tela). **Parar** interrompe na hora.
+- **Duas etapas.** *1. Sortear*: as combinações da tabela com poucas sementes (padrão 1), o que é rápido e separa as boas das ruins. *2. Confirmar*: as melhores guardadas (padrão 20) rodam de novo com mais sementes (padrão 5), porque uma semente só tem muito acaso. Em Resultados, uma combinação confirmada vale pelo erro da confirmação. Num teste, a confirmação levou o 2º colocado de ~0,8 para 1,22.
+- O erro é medido na média das sementes. As combinações rodam em vários operários ao mesmo tempo (um por núcleo da máquina, menos um para a tela), e cada rodada para no último ponto do artigo (dia 1080), porque os dias seguintes não entram no erro: 17 % mais rápido, com o mesmo resultado. **Parar** interrompe na hora.
 - **Os resultados ficam guardados no navegador** assim que cada combinação termina: recarregar a página não os perde, e **Começar** de novo com a mesma tabela pula as combinações já feitas. **Baixar resultados (.json)** salva tudo num arquivo; **Apagar resultados** limpa o navegador. O espaço do navegador cabe uns 10 mil resultados; se acabar, a linha de estado avisa para baixar.
 
 **Resultados.** Uma lista com as configurações da de menor erro para a de maior (até 300). Escolher uma mostra os valores que diferem dos controles e o erro de cada curva do artigo. **Mostrar gráficos** roda o modelo com aqueles parâmetros, nas mesmas sementes, e traz os gráficos com as curvas do artigo pontilhadas e o erro embaixo de cada título, nos dois painéis. **Usar nos controles** põe os valores nos controles e volta à Simulação. **Abrir arquivo** lê um `.json` baixado da Calibração ou o `.csv` da linha de comando.
 
 **O erro** de uma combinação: a média das séries nas sementes, só no painel "Sem ajuda", comparada a cada curva do artigo que vale nele. O erro de uma curva é |artigo − simulação| médio nos pontos do artigo, dividido pelo nível médio das curvas da mesma figura; o erro total é a média desses erros relativos, uma curva um voto (0 é igual ao artigo). As curvas em dólares entram ajustadas ao nível da véspera, como nos gráficos. Uma combinação que dá NaN na simulação fica com erro infinito (no fim da lista). A Fig. 20 não entra.
 
-Medido em 05/12/2026 (Chrome, 8 núcleos lógicos, 7 operários): 4 combinações da economia, uma semente, em 4 s.
+Medido em 05/12/2026 (Chrome, 8 núcleos lógicos, 7 operários, economia com 1000 trabalhadores): 28 combinações com 1 semente em 28 s, ou seja, 500 em uns 8 min; confirmar 7 com 5 sementes, 26 s (20 em uns 75 s).
 
 ### Na linha de comando, para buscas longas
 

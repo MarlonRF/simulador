@@ -81,15 +81,24 @@
       </section>
 
       <section id="painel_calibracao" role="tabpanel" aria-labelledby="aba_calibracao" hidden>
-        <p class="nota">Procura os parâmetros que deixam a simulação mais perto das curvas do artigo. Marque os parâmetros que variam e diga de quanto a quanto, de quanto em quanto; os desmarcados ficam no valor dos controles ao lado. Cada combinação roda no painel "Sem ajuda" e recebe um erro: a média, entre as curvas do artigo, da distância à simulação dividida pelo nível da curva (0 é igual ao artigo). Os resultados ficam guardados neste navegador: parar e começar de novo continua de onde parou. Veja-os na aba Resultados.</p>
+        <p class="nota">Procura os parâmetros que deixam a simulação mais perto das curvas do artigo. Marque os parâmetros que variam e diga de quanto a quanto, de quanto em quanto; os desmarcados ficam no valor dos controles ao lado. Cada combinação roda no painel "Sem ajuda" e recebe um erro: a média, entre as curvas do artigo, da distância à simulação dividida pelo nível da curva (0 é igual ao artigo). A busca tem duas etapas: (1) sortear muitas combinações com 1 semente, que é rápido e separa as boas das ruins; (2) confirmar as melhores com mais sementes, que tira a sorte de uma semente só. Os resultados ficam guardados neste navegador: parar e começar de novo continua de onde parou. Veja-os na aba Resultados.</p>
         <p id="calibracao_indisponivel" class="nota" hidden></p>
         <div class="rolagem"><table id="calibracao_faixas" class="resultados faixas"></table></div>
         <div class="barra">
+          <strong>1. Sortear</strong>
           <label title="Se a grade (todas as combinações das faixas) couber neste número, ela roda inteira; senão, este número de combinações é sorteado nas faixas, todos os parâmetros variando ao mesmo tempo, espalhados para cobrir cada faixa por igual.">combinações <input id="calibracao_n" type="number" min="1" max="100000" step="1" value="500"></label>
-          <label title="Cada combinação roda nestas sementes e o erro é medido na média delas: uma rodada só tem muito acaso. As sementes são 0, 1, 2…">sementes por combinação <input id="calibracao_sementes" type="number" min="1" max="30" step="1" value="3"></label>
+          <label title="Cada combinação roda nestas sementes e o erro é medido na média delas. Com 1, a etapa é rápida e serve para separar as combinações boas das ruins; a etapa 2 confirma as melhores com mais sementes. As sementes são 0, 1, 2…">sementes por combinação <input id="calibracao_sementes" type="number" min="1" max="30" step="1" value="1"></label>
           <button id="calibracao_rodar" class="principal">Começar</button>
           <button id="calibracao_cancelar" hidden>Parar</button>
           <progress id="calibracao_progresso" max="1" value="0" hidden></progress>
+        </div>
+        <div class="barra">
+          <strong>2. Confirmar</strong>
+          <label title="Quantas das melhores combinações guardadas rodam de novo, com mais sementes. Uma semente só tem muito acaso: uma combinação pode ter ido bem por sorte.">as melhores <input id="confirmar_n" type="number" min="1" max="1000" step="1" value="20"></label>
+          <label title="Com quantas sementes cada uma roda de novo. Na aba Resultados, a combinação passa a valer pelo erro desta rodada.">com sementes <input id="confirmar_sementes" type="number" min="2" max="30" step="1" value="5"></label>
+          <button id="confirmar_rodar">Confirmar</button>
+          <button id="confirmar_cancelar" hidden>Parar</button>
+          <progress id="confirmar_progresso" max="1" value="0" hidden></progress>
         </div>
         <p id="calibracao_estado" class="nota" aria-live="polite"></p>
         <div class="barra">
