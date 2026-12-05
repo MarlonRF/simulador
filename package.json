@@ -8,7 +8,8 @@
     "build": "vite build",
     "testar": "node --test \"testes/*.test.ts\"",
     "tipos": "tsc --noEmit",
-    "lote": "node lote.ts"
+    "lote": "node lote.ts",
+    "calibrar": "node calibrar.ts"
   },
   "dependencies": {
     "mediabunny": "^1.66.5",

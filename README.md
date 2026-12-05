@@ -186,6 +186,24 @@ node lote.ts bando --sementes 0:4 --param ruido=0:6:0.5 --passos 300 --cada-pass
 
 Medido em 27/11/2026: a vila com 30 sementes × 16 antecedências × 2 valores de `social` (960 rodadas, 1920 linhas) leva menos de 1 segundo. As 30 sementes do lote dão os mesmos números do modelo em Python, na noite e nos trinta anos.
 
+## Procurar os parâmetros que mais se aproximam do artigo
+
+`calibrar.ts` procura, sem tela e em todos os núcleos da máquina, a combinação de parâmetros com o menor erro em relação às curvas do artigo (as mesmas que aparecem pontilhadas nos gráficos). Testar todas as combinações não dá: a economia tem 17 parâmetros numéricos, e cada rodada leva alguns segundos. Por isso a busca tem duas fases:
+
+```
+npm run calibrar -- economia --sortear 2000 --saida calibracao.csv       1. sorteia 2000 combinações nas faixas dos controles
+npm run calibrar -- economia --refinar 5 --saida calibracao.csv          2. mexe um parâmetro por vez, um passo, nas 5 melhores
+npm run calibrar -- economia --sortear 500 --param x_max=20:60 --param beta=0.2 --saida so_preco.csv
+```
+
+- O sorteio é um hipercubo latino: cada parâmetro visita, uma vez cada, as N fatias iguais da sua faixa, em ordem sorteada. `--param nome=min:max` estreita a faixa; `--param nome=valor` fixa o parâmetro (ele sai da busca). `n_trabalhadores` e `dias_aquecimento` ficam fixos a menos que você os cite: só mudam o custo.
+- O refino parte das `--refinar K` melhores linhas do CSV, testa os vizinhos (cada parâmetro um passo para cima e um para baixo) e repete enquanto cada rodada baixar o melhor erro em pelo menos 0,5 %. Num teste com 16 sorteios e `--refinar 1`, o erro foi de 1,05 a 0,71 em 15 rodadas (uns 20 min).
+- **O erro** de uma combinação: a média das séries em `--sementes` (padrão `0:2`, três sementes, porque uma só é ruidosa), só no painel "Sem ajuda", comparada a cada curva do artigo que vale nele; o erro de uma curva é |artigo − simulação| médio nos pontos do artigo, dividido pelo nível médio das curvas da mesma figura; o erro total é a média desses erros relativos, uma curva um voto. As curvas em dólares entram ajustadas ao nível da véspera, como na tela. Uma combinação que dá NaN na simulação fica com erro infinito. A Fig. 20 não entra: pediria uma varredura do choque para cada combinação.
+- **O CSV é a memória.** Cada resultado é gravado assim que chega (`fase`, `erro_total`, um `erro:<curva>` por curva e todos os parâmetros numéricos). Ctrl+C não perde nada; rodar o mesmo comando de novo pula as combinações já feitas, e o refino parte do que está lá. O mesmo `--sortear N` e a mesma `--semente-da-busca` dão a mesma lista; mudar o N muda o sorteio inteiro.
+- A melhor combinação fica em `<saida>_melhor.json`, no formato do `parametros.json` da exportação. Na aba Simulação, **Carregar parâmetros (.json)** lê esse arquivo (ou um `parametros.json` exportado) e põe os valores nos controles; o que o modelo não reconhece é avisado no alto da página.
+
+Medido em 05/12/2026 (8 núcleos lógicos): 16 combinações × 3 sementes da economia com 1000 trabalhadores em 37 s, uns 1500 combinações por hora; 2000 sorteios levam cerca de 1h20. `--nucleos` limita os operários.
+
 ## Motores externos
 
 Um modelo pode rodar fora do navegador e usar esta tela. O caso previsto é um modelo em Python, que precise de bibliotecas que o navegador não tem ou que já exista e não valha reescrever.

@@ -6,7 +6,7 @@
  */
 import "uplot/dist/uPlot.min.css";
 import "./estilo.css";
-import { MARCAS, valores_iniciais } from "../nucleo/contrato.ts";
+import { MARCAS, problema_do_valor, valores_iniciais } from "../nucleo/contrato.ts";
 import type { Valores } from "../nucleo/contrato.ts";
 import type { Descricao, Quadro } from "../nucleo/protocolo.ts";
 import type { Tabela } from "../nucleo/tabela.ts";
@@ -170,6 +170,41 @@ function quadro_de_tela(agora: number): void {
 }
 requestAnimationFrame(quadro_de_tela);
 
+function ao_mudar_valores(): void {
+  experimentos.ao_mudar_valores();
+  reiniciar();
+}
+
+/**
+ * Põe nos controles os valores de um parametros.json (o exportado daqui ou o _melhor.json da
+ * busca). Se o arquivo diz de que modelo é, troca para ele. O que o modelo não reconhece é avisado.
+ */
+async function carregar_parametros(arquivo: File): Promise<void> {
+  let dados: Record<string, unknown>;
+  try {
+    dados = JSON.parse(await arquivo.text());
+  } catch {
+    return avisar(`${arquivo.name} não é um JSON.`);
+  }
+  if (typeof dados.modelo === "string" && dados.modelo !== id_modelo) {
+    if (!MODELOS[dados.modelo]) return avisar(`${arquivo.name} é do modelo "${dados.modelo}", que esta página não tem.`);
+    seletor.value = dados.modelo;
+    escolher_modelo(dados.modelo);
+  }
+  const lidos = (dados.valores ?? dados) as Record<string, unknown>, ignorados: string[] = [];
+  for (const [nome, v] of Object.entries(lidos)) {
+    const p = modelo.parametros[nome];
+    if (p && !problema_do_valor(p, v, modelo.passos)) valores[nome] = v as Valores[string];
+    else ignorados.push(nome);
+  }
+  definir_rodando(false);
+  montar_controles(el("parametros"), modelo, valores, ao_mudar_valores);
+  ao_mudar_valores();
+  const notas = [typeof dados.erro_total === "number" ? `erro total na busca: ${numero.format(dados.erro_total)}` : "", ignorados.length ? `ignorados: ${ignorados.join(", ")}` : ""].filter(Boolean);
+  if (notas.length) avisar(`Parâmetros carregados de ${arquivo.name}. ${notas.join("; ")}.`);
+  else el("aviso").hidden = true;
+}
+
 function escolher_modelo(id: string): void {
   id_modelo = id;
   modelo = MODELOS[id];
@@ -179,7 +214,7 @@ function escolher_modelo(id: string): void {
   passos_do_video.value = String(modelo.passos ?? 200);
   passos_do_video.max = String(modelo.passos ?? 100000);
   definir_rodando(false);
-  montar_controles(el("parametros"), modelo, valores, () => { experimentos.ao_mudar_valores(); reiniciar(); });
+  montar_controles(el("parametros"), modelo, valores, ao_mudar_valores);
   el("legenda").innerHTML = (modelo.legenda ?? [])
     .map((item) => `<li><i style="--cor:${hex(item.cor)}${Math.round((item.alfa ?? 1) * 255).toString(16).padStart(2, "0")}">${MARCAS[item.marca ?? 0]}</i>${item.rotulo}</li>`).join("");
   experimentos.ao_trocar_modelo();
@@ -250,6 +285,12 @@ el("gravar").addEventListener("click", gravar);
 el("exportar_simulacao").addEventListener("click", async () => {
   const experimento = { motor: fonte.origem, id_modelo, modelo, valores: structuredClone(valores), passos: atual?.t ?? 0 };
   await exportar_zip(`rodada_${id_modelo}_semente${semente_da_tela()}.zip`, { experimento, tabela, faixa: "min_max", imagens: await graficos.imagens() });
+});
+el("carregar_parametros").addEventListener("click", () => el("arquivo_parametros").click());
+el("arquivo_parametros").addEventListener("change", () => {
+  const entrada = el<HTMLInputElement>("arquivo_parametros"), arquivo = entrada.files?.[0];
+  if (arquivo) void carregar_parametros(arquivo);
+  entrada.value = ""; // para o mesmo arquivo poder ser carregado de novo
 });
 el("tema").addEventListener("change", () => definir_tema(el<HTMLInputElement>("tema").checked));
 el("artigo").addEventListener("change", () => {

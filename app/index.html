@@ -50,6 +50,8 @@
         <table id="monitores"></table>
         <div class="barra">
           <button id="exportar_simulacao">Exportar esta rodada (.zip)</button>
+          <button id="carregar_parametros" title="Lê um parametros.json exportado daqui, ou o _melhor.json da busca (npm run calibrar), e põe os valores dele nos controles.">Carregar parâmetros (.json)</button>
+          <input id="arquivo_parametros" type="file" accept=".json,application/json" hidden>
           <label title="Quantos passos da rodada entram no vídeo, a contar do começo.">passos no vídeo <input id="passos_do_video" type="number" min="1" step="1" value="48"></label>
           <button id="gravar">Gravar MP4</button>
           <span class="nota">O vídeo sai em 1920 × 1080, na velocidade e no tema escolhidos.</span>

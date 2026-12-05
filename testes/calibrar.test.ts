@@ -1,0 +1,75 @@
+/** A busca de parâmetros: a amostra, os vizinhos, a medida do erro e a retomada pelo CSV. */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { amostrar, erro_do_artigo, ler_feitas, preparar, vizinhos } from "../calibrar.ts";
+import type { Buscado } from "../calibrar.ts";
+import { economia } from "../modelos/economia.ts";
+import type { Referencia } from "../nucleo/contrato.ts";
+
+const buscados: Buscado[] = [{ nome: "a", min: 0, max: 1, passo: 0.1 }, { nome: "b", min: 10, max: 100, passo: 5 }];
+const na_grade = (v: number, b: Buscado) => v >= b.min && v <= b.max && Math.abs((v - b.min) / b.passo - Math.round((v - b.min) / b.passo)) < 1e-9;
+
+test("a amostra fica nas faixas e na grade, e a mesma semente repete a lista", () => {
+  const lista = amostrar(buscados, 20, 1);
+  assert.equal(lista.length, 20);
+  for (const c of lista) for (const b of buscados) assert.ok(na_grade(c[b.nome], b), `${b.nome}=${c[b.nome]}`);
+  assert.deepEqual(amostrar(buscados, 20, 1), lista);
+  assert.notDeepEqual(amostrar(buscados, 20, 2), lista);
+  assert.ok(new Set(lista.map((c) => c.b)).size > 10); // hipercubo: espalha pela faixa, não repete um canto
+});
+
+test("os vizinhos mexem um parâmetro por vez, um passo, sem sair da faixa", () => {
+  assert.deepEqual(vizinhos({ a: 0, b: 50 }, buscados), [{ a: 0.1, b: 50 }, { a: 0, b: 45 }, { a: 0, b: 55 }]);
+});
+
+test("o erro relativo é zero sobre a própria curva e 1 quando a simulação é o dobro", () => {
+  const ref: Referencia = { serie: "s", rotulo: "artigo, Fig. 1", pontos: [[2, 10], [4, 20]] };
+  assert.equal(erro_do_artigo([ref], { s: [0, 0, 10, 0, 20] }, {}).total, 0);
+  const { total, por_curva } = erro_do_artigo([ref], { s: [0, 0, 20, 0, 40] }, {});
+  assert.deepEqual(por_curva, { "Fig. 1 · s": 1 });
+  assert.equal(total, 1);
+  // em dólares, a curva é ajustada ao nível da véspera (o passo antes do primeiro ponto)
+  assert.equal(erro_do_artigo([{ ...ref, dolares: true }], { s: [0, 5, 5, 0, 10] }, {}).total, 0);
+  assert.equal(erro_do_artigo([ref], { s: [] }, {}).total, Infinity); // nada simulado
+  // uma curva que é zero no artigo é medida na escala das outras da mesma figura
+  const zero: Referencia = { serie: "z", rotulo: "artigo, Fig. 1", pontos: [[2, 0], [4, 0]] };
+  assert.deepEqual(erro_do_artigo([ref, zero], { s: [0, 0, 10, 0, 20], z: [0, 0, 5, 0, 10] }, {}).por_curva, { "Fig. 1 · s": 0, "Fig. 1 · z": 1 });
+});
+
+test("preparar: os numéricos entram na busca, menos os de custo e os fixados; --param estreita ou fixa", () => {
+  const { buscados, fixos } = preparar(economia, { x_max: [20, 60], beta: 0.2 });
+  const nomes = buscados.map((b) => b.nome);
+  assert.ok(nomes.includes("lam") && nomes.includes("choque") && !nomes.includes("beta") && !nomes.includes("n_trabalhadores"));
+  assert.deepEqual(buscados.find((b) => b.nome === "x_max"), { nome: "x_max", min: 20, max: 60, passo: 5 });
+  assert.deepEqual(fixos, { beta: 0.2, n_trabalhadores: 1000, dias_aquecimento: 720 });
+  assert.throws(() => preparar(economia, { ajuda: 1 }), /não é um parâmetro numérico/);
+  assert.throws(() => preparar(economia, { x_max: [0, 60] }), /vai de 10 a 100/);
+});
+
+test("a busca grava cada resultado no CSV, retoma pulando as feitas e guarda o melhor em JSON", () => {
+  const pasta = mkdtempSync(join(tmpdir(), "calibrar-")), saida = join(pasta, "busca.csv");
+  const rodar = () => spawnSync(process.execPath, ["calibrar.ts", "economia", "--sortear", "2", "--sementes", "0", "--nucleos", "1",
+    "--param", "n_trabalhadores=100", "--param", "dias_aquecimento=360", "--saida", saida], { cwd: new URL("..", import.meta.url), encoding: "utf-8" });
+  const primeira = rodar();
+  assert.equal(primeira.status, 0, primeira.stderr);
+  assert.match(primeira.stderr, /sorteio: 2 combinações, 2 por fazer/);
+  const { cabecalho, linhas } = ler_feitas(readFileSync(saida, "utf-8"));
+  assert.equal(linhas.length, 2);
+  assert.ok(cabecalho.includes("erro:Fig. 11b · consumo médio (kg por dia)") && cabecalho.includes("x_max"));
+  // uma combinação sorteada pode dar NaN na simulação (parâmetros extremos numa economia de 100): ela perde, com Infinity
+  assert.ok(linhas.every((l) => l.fase === "sorteio" && l.n_trabalhadores === 100 && typeof l.erro_total === "number"));
+  assert.ok(linhas.some((l) => Number.isFinite(l.erro_total)));
+  const melhor = JSON.parse(readFileSync(join(pasta, "busca_melhor.json"), "utf-8"));
+  assert.equal(melhor.modelo, "economia");
+  assert.equal(melhor.erro_total, Math.min(...linhas.map((l) => Number(l.erro_total))));
+  assert.equal(melhor.valores.n_trabalhadores, 100);
+  const segunda = rodar();
+  assert.equal(segunda.status, 0, segunda.stderr);
+  assert.match(segunda.stderr, /2 combinações já feitas[\s\S]*2 combinações, 0 por fazer/);
+  assert.equal(ler_feitas(readFileSync(saida, "utf-8")).linhas.length, 2);
+  assert.ok(existsSync(saida));
+});
