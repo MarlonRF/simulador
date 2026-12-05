@@ -18,7 +18,7 @@ let escala_do_artigo: EscalaDoArtigo = "pre_choque";
 export const definir_escala_do_artigo = (escala: EscalaDoArtigo) => { escala_do_artigo = escala; };
 
 /** A curva de uma referência sobre `x`, na escala escolhida; `vespera` é a simulação no passo da véspera, para o ajuste das em dólares. */
-export function referencia_tracada(ref: Referencia, x: number[], media: number[], vespera: number, valores: Valores): { y: (number | null)[]; erro: number } {
+function referencia_tracada(ref: Referencia, x: number[], media: number[], vespera: number, valores: Valores): { y: (number | null)[]; erro: number } {
   if (escala_do_artigo === "oculto") return { y: x.map(() => null), erro: NaN };
   const fator = ref.dolares && escala_do_artigo === "pre_choque" ? fator_pre_choque(ref, vespera) : 1;
   return curva_de_referencia(ref, x, media, fator, valores);

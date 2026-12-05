@@ -5,9 +5,10 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { amostrar, erro_do_artigo, preparar, vizinhos } from "../calibrar.ts";
-import type { Buscado } from "../calibrar.ts";
+import { preparar } from "../calibrar.ts";
 import { economia } from "../modelos/economia.ts";
+import { amostrar, chave, combinacoes, erro_do_artigo, grade, tamanho, vizinhos } from "../nucleo/calibracao.ts";
+import type { Buscado } from "../nucleo/calibracao.ts";
 import type { Referencia } from "../nucleo/contrato.ts";
 import { ler_csv } from "../nucleo/tabela.ts";
 
@@ -21,6 +22,25 @@ test("a amostra fica nas faixas e na grade, e a mesma semente repete a lista", (
   assert.deepEqual(amostrar(buscados, 20, 1), lista);
   assert.notDeepEqual(amostrar(buscados, 20, 2), lista);
   assert.ok(new Set(lista.map((c) => c.b)).size > 10); // hipercubo: espalha pela faixa, não repete um canto
+});
+
+test("a grade inteira quando cabe no número pedido, um sorteio sem repetição quando não cabe", () => {
+  const pequenos: Buscado[] = [{ nome: "a", min: 0, max: 0.1, passo: 0.1 }, { nome: "b", min: 10, max: 20, passo: 5 }];
+  assert.deepEqual(pequenos.map(tamanho), [2, 3]);
+  assert.equal(tamanho({ nome: "c", min: 3, max: 3, passo: 1 }), 1);
+  const toda = grade(pequenos);
+  assert.equal(toda.length, 6);
+  assert.equal(new Set(toda.map((c) => chave(["a", "b"], c))).size, 6);
+  assert.deepEqual(toda[0], { a: 0, b: 10 });
+  assert.deepEqual(toda[5], { a: 0.1, b: 20 });
+  const cabe = combinacoes(pequenos, 6, 1);
+  assert.equal(cabe.inteira, true);
+  assert.equal(cabe.total, 6);
+  const nao_cabe = combinacoes(buscados, 20, 1); // 11 × 19 = 209 combinações
+  assert.equal(nao_cabe.inteira, false);
+  assert.equal(nao_cabe.total, 209);
+  assert.ok(nao_cabe.lista.length <= 20 && nao_cabe.lista.length > 15);
+  assert.equal(new Set(nao_cabe.lista.map((c) => chave(["a", "b"], c))).size, nao_cabe.lista.length);
 });
 
 test("os vizinhos mexem um parâmetro por vez, um passo, sem sair da faixa", () => {

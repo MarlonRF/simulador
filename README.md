@@ -27,7 +27,8 @@ Precisa do Node 22 ou mais novo. Nesta pasta:
 |---|---|
 | **Simulação** | Anima uma rodada, com os gráficos do modelo crescendo junto. Grava MP4 e exporta a rodada. |
 | **Conjunto** | Roda o modelo em várias sementes. As linhas viram médias, com uma faixa em volta (do mínimo ao máximo, quartis ou desvio-padrão). Mostra o efeito de um painel sobre o outro e a tabela do fim das rodadas. |
-| **Calibração** | Duas partes. A varredura: um conjunto para cada valor de um parâmetro, com o resultado do fim das rodadas conforme esse valor (na economia, a Fig. 20). E a tabela dos resultados da busca automática de parâmetros (`calibrar.ts`), da melhor combinação para a pior; clicar numa linha põe os parâmetros dela nos controles. |
+| **Calibração** | Uma tabela com todos os parâmetros numéricos: em cada um, se varia, mínimo, máximo e passo. Roda as combinações (a grade inteira, ou um sorteio nela) e mede o erro de cada uma contra as curvas do artigo. Os resultados ficam guardados no navegador. |
+| **Resultados** | As combinações testadas, da de menor erro para a de maior; escolhida uma, mostra os gráficos dela com as curvas do artigo. |
 
 Os controles mudados depois de um conjunto não o alteram: a tela avisa que ele ficou desatualizado, e é preciso rodar de novo.
 
@@ -48,7 +49,7 @@ Cada aba tem um botão que entrega um `.zip`:
 
 | Arquivo | Conteúdo |
 |---|---|
-| `dados.csv` | Uma linha por semente, painel e passo, com todas as séries (na varredura: por valor do parâmetro, semente e painel, com o fim da rodada) |
+| `dados.csv` | Uma linha por semente, painel e passo, com todas as séries |
 | `resumo.csv` | A média, a faixa e o desvio-padrão entre sementes (só quando há mais de uma) |
 | `parametros.json` | O modelo, o valor de todos os parâmetros, as sementes, os passos, a data e a versão do aplicativo: o bastante para repetir o experimento |
 | `graficos/*.png` | Cada gráfico, com título, eixos e legenda, no tema da tela |
@@ -72,7 +73,7 @@ Alguns parâmetros são contas digitadas, como `c0 * (1 - n * q)`. A escrita é 
 | `nucleo/protocolo.ts` | As mensagens entre a tela e quem simula, e o quadro em binário |
 | `nucleo/rodada.ts` | Uma rodada de um modelo em TypeScript: os painéis avançando juntos |
 | `modelos/` | Um arquivo por modelo; `indice.ts` lista os que aparecem na tela |
-| `app/` | A tela: `principal.ts` (a aba Simulação), `controles.ts`, `experimentos.ts` (Conjunto e Calibração), `conjunto.ts`, `graficos.ts` (uPlot), `vista.ts` (PixiJS), `exportar.ts`, `exportar_video.ts` (mediabunny), `fonte.ts` e o operário que roda os modelos em TypeScript |
+| `app/` | A tela: `principal.ts` (a aba Simulação), `controles.ts`, `experimentos.ts` (Conjunto), `calibracao.ts` e o operário dela (Calibração e Resultados), `conjunto.ts`, `graficos.ts` (uPlot), `vista.ts` (PixiJS), `exportar.ts`, `exportar_video.ts` (mediabunny), `fonte.ts` e o operário que roda os modelos em TypeScript |
 | `lote.ts` | Rodadas em lote no Node: sementes × parâmetros → CSV |
 | `ponte/` | A ponte de referência para motores em Python e um exemplo |
 | `PROTOCOLO.md` | O protocolo, para quem for ligar outro motor |
@@ -132,15 +133,13 @@ Ficaram de fora: a ajuda em dinheiro recalculada a cada dia (`dinheiro_indexado`
 
 ### As curvas do artigo em cima dos gráficos
 
-Para acertar os parâmetros até o simulador reproduzir o artigo, os gráficos da economia trazem, pontilhadas e com um ponto em cada leitura, as curvas das Figuras 11 a 19 de Naqvi e Rehm (2014); a varredura (aba Calibração) traz a Figura 20 quando o parâmetro varrido é o `choque`. Cada gráfico com curva do artigo mostra, embaixo do título, o erro médio: a média de |artigo − simulação| nos pontos do artigo, na unidade do eixo.
+Para acertar os parâmetros até o simulador reproduzir o artigo, os gráficos da economia trazem, pontilhadas e com um ponto em cada leitura, as curvas das Figuras 11 a 19 de Naqvi e Rehm (2014). Cada gráfico com curva do artigo mostra, embaixo do título, o erro médio: a média de |artigo − simulação| nos pontos do artigo, na unidade do eixo.
 
-- **De onde vêm.** De `PROJETOS/curso-naqvi-rehm/dados/artigo_figuras.csv`, pontos lidos a olho do PDF ampliado (erro de uns 5 % do eixo). `python3 modelos/economia_artigo.py` converte o CSV em `modelos/economia_artigo.json`, nas unidades do simulador: dia 0 do artigo = passo 180, 1 ano = 360 dias; kcal ÷ 1730 = kg; a migração da Fig. 13 (% dos trabalhadores, sem janela declarada) é lida como a de um mês, como o curso faz, e dividida por 30 dias; a Fig. 20 tem o choque em fração e é lida no passo 540 (dia 360).
+- **De onde vêm.** De `PROJETOS/curso-naqvi-rehm/dados/artigo_figuras.csv`, pontos lidos a olho do PDF ampliado (erro de uns 5 % do eixo). `python3 modelos/economia_artigo.py` converte o CSV em `modelos/economia_artigo.json`, nas unidades do simulador: dia 0 do artigo = passo 180, 1 ano = 360 dias; kcal ÷ 1730 = kg; a migração da Fig. 13 (% dos trabalhadores, sem janela declarada) é lida como a de um mês, como o curso faz, e dividida por 30 dias. O JSON traz também a Fig. 20 (conforme o tamanho do choque), que a tela não usa mais.
 - **Em que painel.** As curvas sem política vão no painel "Sem ajuda"; as de dinheiro e de alimento (Figs. 16 a 19), no "Com ajuda", conforme o controle `ajuda` (`alimento_externo` é comparado à curva de alimento do artigo). Cada `Referencia` diz isso no campo `quando`; é dado puro, no contrato (`nucleo/contrato.ts`), e cruza o worker com a descrição do modelo.
 - **O dinheiro.** O artigo mede renda, preço e poupança em dólares; o simulador, numa moeda própria (com `x_max` 45, e não os 8 kg do artigo, os níveis não batem). O seletor "curvas do artigo", no cabeçalho, escolhe: *ajustadas ao nível da véspera* multiplica a curva do artigo para que ela comece no valor que a simulação tem no dia −1 (compara a forma, como o curso faz com índice 100); *em dólares do artigo* desenha os dólares direto sobre a moeda (só bate quando a calibração reproduzir a Tabela 4: preço 0,231, renda 0,254); *ocultas*. Na renda real só a escala ajustada faz sentido: o artigo a dá em dólares e o simulador em renda ÷ custo de vida.
 - **Séries novas.** "pagam com a poupança (%)" (Figs. 11e e 20g) e "Gini do consumo (0 a 1)" (Figs. 19a e 20i).
 - **O que ficou de fora.** A migração total da Fig. 13 (não há a série), as Figs. 14 e 15 (redes, sem números), e as curvas das vilas e das cidades da Fig. 11 nos painéis em que o gráfico só tem a média.
-- **Na varredura (aba Calibração).** O campo "ler no passo" escolhe em que passo o valor de cada rodada é lido (vazio, o último); para a Fig. 20, 540. A legenda avisa quando o passo lido difere do do artigo. O `parametros.json` exportado registra `passo_lido`.
-
 A conta que põe a curva na escala da simulação está em `nucleo/referencia.ts`, conferida por `testes/referencia.test.ts`.
 
 ### O que os modelos da vila têm a mais que o notebook
@@ -188,21 +187,35 @@ Medido em 27/11/2026: a vila com 30 sementes × 16 antecedências × 2 valores d
 
 ## Procurar os parâmetros que mais se aproximam do artigo
 
-`calibrar.ts` procura, sem tela e em todos os núcleos da máquina, a combinação de parâmetros com o menor erro em relação às curvas do artigo (as mesmas que aparecem pontilhadas nos gráficos). Testar todas as combinações não dá: a economia tem 17 parâmetros numéricos, e cada rodada leva alguns segundos. Por isso a busca tem duas fases:
+### Na tela: abas Calibração e Resultados
+
+**Calibração.** Uma tabela com todos os parâmetros numéricos do modelo. Em cada linha: **varia** (marcado, o parâmetro entra na busca; desmarcado, fica no valor dos controles ao lado), **mínimo**, **máximo** e **passo**; a coluna **valores** diz quantos valores a faixa dá. Começam desmarcados `trabalhadores` e `dias simulados antes da enchente` (só mudam o custo) e a `queda da produção` (solta, a busca foge da enchente do artigo).
+
+- **combinações**: se a grade (todas as combinações das faixas) couber neste número, ela roda inteira; senão, este número de combinações é sorteado nela (hipercubo latino: cada parâmetro visita, uma vez cada, as N fatias iguais da faixa, em ordem sorteada). A linha de estado diz o tamanho da grade e, depois da primeira rodada, quanto tempo a próxima vai levar.
+- **sementes por combinação** (padrão 3): o erro é medido na média delas, porque uma rodada só tem muito acaso.
+- As combinações rodam em vários operários ao mesmo tempo (um por núcleo da máquina, menos um para a tela). **Parar** interrompe na hora.
+- **Os resultados ficam guardados no navegador** assim que cada combinação termina: recarregar a página não os perde, e **Começar** de novo com a mesma tabela pula as combinações já feitas. **Baixar resultados (.json)** salva tudo num arquivo; **Apagar resultados** limpa o navegador. O espaço do navegador cabe uns 10 mil resultados; se acabar, a linha de estado avisa para baixar.
+
+**Resultados.** Uma lista com as configurações da de menor erro para a de maior (até 300). Escolher uma mostra os valores que diferem dos controles e o erro de cada curva do artigo. **Mostrar gráficos** roda o modelo com aqueles parâmetros, nas mesmas sementes, e traz os gráficos com as curvas do artigo pontilhadas e o erro embaixo de cada título, nos dois painéis. **Usar nos controles** põe os valores nos controles e volta à Simulação. **Abrir arquivo** lê um `.json` baixado da Calibração ou o `.csv` da linha de comando.
+
+**O erro** de uma combinação: a média das séries nas sementes, só no painel "Sem ajuda", comparada a cada curva do artigo que vale nele. O erro de uma curva é |artigo − simulação| médio nos pontos do artigo, dividido pelo nível médio das curvas da mesma figura; o erro total é a média desses erros relativos, uma curva um voto (0 é igual ao artigo). As curvas em dólares entram ajustadas ao nível da véspera, como nos gráficos. Uma combinação que dá NaN na simulação fica com erro infinito (no fim da lista). A Fig. 20 não entra.
+
+Medido em 05/12/2026 (Chrome, 8 núcleos lógicos, 7 operários): 4 combinações da economia, uma semente, em 4 s.
+
+### Na linha de comando, para buscas longas
+
+`calibrar.ts` faz a mesma busca (as contas são as de `nucleo/calibracao.ts`) sem a página aberta, e tem um refino:
 
 ```
-npm run calibrar -- economia --sortear 2000 --saida calibracao.csv       1. sorteia 2000 combinações nas faixas dos controles
-npm run calibrar -- economia --refinar 5 --saida calibracao.csv          2. mexe um parâmetro por vez, um passo, nas 5 melhores
-npm run calibrar -- economia --sortear 500 --param x_max=20:60 --param beta=0.2 --saida so_preco.csv
+npm run calibrar -- economia --sortear 2000 --param choque=0.7 --saida calibracao.csv   1. sorteia 2000 combinações nas faixas dos controles
+npm run calibrar -- economia --refinar 5 --saida calibracao.csv                         2. mexe um parâmetro por vez, um passo, nas 5 melhores
 ```
 
-- O sorteio é um hipercubo latino: cada parâmetro visita, uma vez cada, as N fatias iguais da sua faixa, em ordem sorteada. `--param nome=min:max` estreita a faixa; `--param nome=valor` fixa o parâmetro (ele sai da busca). `n_trabalhadores` e `dias_aquecimento` ficam fixos a menos que você os cite: só mudam o custo.
+- `--param nome=min:max` estreita a faixa; `--param nome=valor` fixa o parâmetro. `n_trabalhadores` e `dias_aquecimento` ficam fixos a menos que você os cite. `--sementes` vale `0:2` por padrão.
 - O refino parte das `--refinar K` melhores linhas do CSV, testa os vizinhos (cada parâmetro um passo para cima e um para baixo) e repete enquanto cada rodada baixar o melhor erro em pelo menos 0,5 %. Num teste com 16 sorteios e `--refinar 1`, o erro foi de 1,05 a 0,71 em 15 rodadas (uns 20 min).
-- **O erro** de uma combinação: a média das séries em `--sementes` (padrão `0:2`, três sementes, porque uma só é ruidosa), só no painel "Sem ajuda", comparada a cada curva do artigo que vale nele; o erro de uma curva é |artigo − simulação| médio nos pontos do artigo, dividido pelo nível médio das curvas da mesma figura; o erro total é a média desses erros relativos, uma curva um voto. As curvas em dólares entram ajustadas ao nível da véspera, como na tela. Uma combinação que dá NaN na simulação fica com erro infinito. A Fig. 20 não entra: pediria uma varredura do choque para cada combinação.
-- **O CSV é a memória.** Cada resultado é gravado assim que chega (`fase`, `erro_total`, um `erro:<curva>` por curva e todos os parâmetros numéricos). Ctrl+C não perde nada; rodar o mesmo comando de novo pula as combinações já feitas, e o refino parte do que está lá. O mesmo `--sortear N` e a mesma `--semente-da-busca` dão a mesma lista; mudar o N muda o sorteio inteiro.
-- **De volta à tela:** na aba Calibração, **Abrir resultados** lê o CSV e mostra as combinações da melhor para a pior, só com as colunas que variam (as iguais em todas ficam no resumo acima da tabela); apontar para o erro total mostra o erro de cada curva, e clicar numa linha põe os parâmetros dela nos controles e volta à Simulação. O mesmo botão aceita o `<saida>_melhor.json` (a melhor combinação, no formato do `parametros.json` da exportação) ou um `parametros.json` exportado. O que o modelo não reconhece é avisado no alto da página.
+- **O CSV é a memória.** Cada resultado é gravado assim que chega (`fase`, `erro_total`, um `erro:<curva>` por curva e todos os parâmetros numéricos). Ctrl+C não perde nada; rodar o mesmo comando de novo pula as combinações já feitas. A melhor combinação também fica em `<saida>_melhor.json`. A aba Resultados abre o CSV.
 
-Medido em 05/12/2026 (8 núcleos lógicos): 16 combinações × 3 sementes da economia com 1000 trabalhadores em 37 s, uns 1500 combinações por hora; 2000 sorteios levam cerca de 1h20. `--nucleos` limita os operários.
+Medido em 05/12/2026 (8 núcleos lógicos): 16 combinações × 3 sementes em 37 s, uns 1500 combinações por hora. `--nucleos` limita os operários.
 
 ## Motores externos
 
@@ -243,7 +256,7 @@ ffmpeg -i vila_semente18.mp4 -vf "fps=12,scale=960:-1,split[a][b];[a]palettegen[
 
 - No máximo um passo por quadro de tela (cerca de 60 passos por segundo).
 - As ligações entre agentes são traçadas nas posições do passo atual, sem interpolar.
-- O conjunto e a varredura pedem só as séries (`sem_desenho`), mas a economia ainda leva uns 2,5 s por semente.
+- O conjunto pede só as séries (`sem_desenho`), mas a economia ainda leva uns 2,5 s por semente.
 - A economia exporta muito: o `dados.csv` de um conjunto de 10 sementes passa de 25 MB.
 - O efeito é sempre "o primeiro painel menos o último". Numa série em que maior é melhor (protegidas), ele sai negativo.
 - O lote roda uma rodada depois da outra, num processo só, e só os modelos em TypeScript.

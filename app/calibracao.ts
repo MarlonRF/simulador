@@ -1,0 +1,355 @@
+/**
+ * As abas Calibração e Resultados. Na Calibração, uma tabela com os parâmetros numéricos do modelo
+ * (varia ou não, mínimo, máximo, passo) define as combinações a testar: a grade inteira, se couber
+ * no número pedido, ou um sorteio nela. Cada combinação roda num operário (calibracao.worker.ts),
+ * vários ao mesmo tempo, e o erro contra as curvas do artigo é guardado no navegador assim que
+ * chega: parar e começar de novo continua de onde parou. Em Resultados, as combinações aparecem da
+ * de menor erro para a de maior; escolher uma roda o modelo com ela e mostra os gráficos.
+ */
+import { chave, combinacoes, nome_da_curva, numericos, referencias_do_painel, tamanho } from "../nucleo/calibracao.ts";
+import type { Buscado, Combinacao, Erro } from "../nucleo/calibracao.ts";
+import type { Valores } from "../nucleo/contrato.ts";
+import type { Descricao } from "../nucleo/protocolo.ts";
+import { ler_csv } from "../nucleo/tabela.ts";
+import type { PedidoDeAvaliacao } from "./calibracao.worker.ts";
+import { rodar_conjunto } from "./conjunto.ts";
+import { selo_de_ajuda } from "./controles.ts";
+import { baixar } from "./exportar.ts";
+import { executar } from "./experimentos.ts";
+import type { Contexto } from "./experimentos.ts";
+import { abrir_fonte } from "./fonte.ts";
+import { Graficos } from "./graficos.ts";
+
+/** Uma combinação testada. `valores` e `erros` seguem as listas `parametros` e `curvas` da busca; o JSON guarda Infinity e NaN como null. */
+interface Resultado { erro: number | null; erros: (number | null)[]; valores: number[]; sementes: number[] }
+
+/** Tudo o que a calibração de um modelo testou: o que fica guardado no navegador e vai no .json baixado. */
+interface Busca { modelo: string; parametros: string[]; curvas: string[]; resultados: Resultado[] }
+
+/** Começam desmarcados: os que só mudam o custo da rodada e a enchente do artigo (solta, a busca foge dela). */
+const PARADOS = ["n_trabalhadores", "dias_aquecimento", "choque"];
+/** Quantas configurações a lista de Resultados mostra, as de menor erro. */
+const NA_LISTA = 300;
+
+const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
+const escrito = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? numero.format(v) : "—");
+const grande = (n: number) => (n < 1e7 ? n.toLocaleString("pt-BR") : n.toExponential(1).replace(".", ",").replace(/e\+?(\d+)/, " × 10^$1"));
+const duracao = (s: number) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1).replace(".", ",")} h`);
+const erro_de = (r: Resultado) => r.erro ?? Infinity;
+const guardado = (id_modelo: string) => `calibracao:${id_modelo}`;
+
+/** Roda as combinações em vários operários ao mesmo tempo; para logo se `cancelado()` ficar verdadeiro. */
+function avaliar_em_paralelo(pedidos: Omit<PedidoDeAvaliacao, "indice">[], cancelado: () => boolean, ao_resultado: (indice: number, erro: Erro) => void): Promise<void> {
+  return new Promise((resolver, rejeitar) => {
+    const operarios: Worker[] = [];
+    let proximo = 0, vivos = 0;
+    const fim = () => { clearInterval(vigia); for (const w of operarios) w.terminate(); resolver(); };
+    const vigia = setInterval(() => { if (cancelado()) fim(); }, 200);
+    const entregar = (w: Worker) => {
+      if (proximo < pedidos.length) w.postMessage({ indice: proximo, ...pedidos[proximo++] } satisfies PedidoDeAvaliacao);
+      else if (--vivos === 0) fim();
+    };
+    // um núcleo fica para a tela continuar respondendo
+    const quantos = Math.max(1, Math.min(pedidos.length, (navigator.hardwareConcurrency || 2) - 1));
+    for (let k = 0; k < quantos; k++) {
+      const w = new Worker(new URL("./calibracao.worker.ts", import.meta.url), { type: "module" });
+      operarios.push(w);
+      vivos++;
+      w.onmessage = ({ data }: MessageEvent<Erro & { indice: number }>) => { ao_resultado(data.indice, data); entregar(w); };
+      w.onerror = (e) => { fim(); rejeitar(new Error(e.message || "um operário da calibração falhou")); };
+      entregar(w);
+    }
+    if (quantos === 0) fim();
+  });
+}
+
+export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): void; ao_mudar_valores(): void; definir_tema(escuro: boolean): void; ao_mudar_escala_do_artigo(): void } {
+  let busca: Busca | null = null; // a do modelo escolhido, guardada no navegador
+  let mostrada: Busca | null = null; // a da lista de Resultados: a guardada, ou a de um arquivo aberto
+  let segundos_por_combinacao = NaN; // medido na última rodada, para estimar a próxima
+  const graficos = new Graficos(el("resultados_graficos"));
+
+  // ---------------------------------------------------------------- a busca guardada
+
+  function busca_vazia(modelo: Descricao, id_modelo: string): Busca {
+    const valores = contexto.atual().valores;
+    return { modelo: id_modelo, parametros: numericos(modelo), curvas: referencias_do_painel(modelo, valores).map(nome_da_curva), resultados: [] };
+  }
+
+  function ler_guardada(): void {
+    const { id_modelo, modelo } = contexto.atual(), vazia = busca_vazia(modelo, id_modelo);
+    busca = vazia;
+    try {
+      const lida = JSON.parse(localStorage.getItem(guardado(id_modelo)) ?? "null") as Busca | null;
+      // guardada com outros parâmetros ou outras curvas (o modelo mudou): não serve para retomar
+      if (lida && lida.parametros.join() === vazia.parametros.join() && lida.curvas.join() === vazia.curvas.join()) busca = lida;
+    } catch { /* navegação privada ou dado estragado: começa vazia */ }
+  }
+
+  /** Guarda a busca no navegador; devolve falso se não coube (aí só o .json baixado a salva). */
+  function guardar(): boolean {
+    if (!busca) return false;
+    try {
+      localStorage.setItem(guardado(busca.modelo), JSON.stringify(busca));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------- a tabela de faixas
+
+  const tabela = el<HTMLTableElement>("calibracao_faixas");
+
+  function montar_faixas(): void {
+    const { modelo, valores } = contexto.atual(), fixos = new Set((modelo.paineis ?? []).flatMap((p) => Object.keys(p.fixa)));
+    tabela.replaceChildren();
+    const cabeca = tabela.createTHead().insertRow();
+    for (const titulo of ["varia", "parâmetro", "nos controles", "mínimo", "máximo", "passo", "valores"]) cabeca.appendChild(document.createElement("th")).textContent = titulo;
+    const corpo = tabela.createTBody();
+    let grupo: string | undefined = "";
+    for (const nome of numericos(modelo)) {
+      const p = modelo.parametros[nome];
+      if (p.tipo !== "numero" || fixos.has(nome)) continue;
+      if (p.grupo !== grupo) {
+        grupo = p.grupo;
+        const th = corpo.insertRow().appendChild(document.createElement("th"));
+        th.colSpan = 7;
+        th.className = "grupo";
+        th.textContent = grupo ?? "Parâmetros";
+      }
+      const linha = corpo.insertRow();
+      linha.dataset.nome = nome;
+      const varia = document.createElement("input");
+      varia.type = "checkbox";
+      varia.checked = !PARADOS.includes(nome);
+      varia.setAttribute("aria-label", `variar ${p.rotulo}`);
+      linha.insertCell().append(varia);
+      const rotulo = linha.insertCell();
+      rotulo.append(p.rotulo);
+      if (p.ajuda) rotulo.append(" ", selo_de_ajuda(p.ajuda));
+      linha.insertCell().className = "atual";
+      for (const [campo, valor] of [["min", p.min], ["max", p.max], ["passo", p.passo]] as const) {
+        const entrada = document.createElement("input");
+        entrada.type = "number";
+        entrada.dataset.campo = campo;
+        entrada.value = String(valor);
+        entrada.step = String(p.passo);
+        entrada.min = String(campo === "passo" ? 0 : p.min);
+        if (campo !== "passo") entrada.max = String(p.max);
+        entrada.setAttribute("aria-label", `${p.rotulo}: ${{ min: "mínimo", max: "máximo", passo: "passo" }[campo]}`);
+        linha.insertCell().append(entrada);
+      }
+      linha.insertCell().className = "quantos";
+    }
+    mostrar_atuais(valores);
+    resumir_faixas();
+  }
+
+  function mostrar_atuais(valores: Valores): void {
+    for (const linha of tabela.querySelectorAll<HTMLTableRowElement>("tr[data-nome]")) linha.querySelector(".atual")!.textContent = escrito(valores[linha.dataset.nome!] as number);
+  }
+
+  /** Os parâmetros marcados, com a faixa que a tabela diz, conferida contra os limites do modelo. */
+  function buscados(): Buscado[] {
+    const { modelo } = contexto.atual(), lista: Buscado[] = [];
+    for (const linha of tabela.querySelectorAll<HTMLTableRowElement>("tr[data-nome]")) {
+      const nome = linha.dataset.nome!, p = modelo.parametros[nome], campo = (c: string) => linha.querySelector<HTMLInputElement>(`[data-campo="${c}"]`)!.valueAsNumber;
+      if (p.tipo !== "numero" || !linha.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked) continue;
+      const b = { nome, min: campo("min"), max: campo("max"), passo: campo("passo") };
+      if (!(b.min >= p.min && b.max <= p.max && b.max >= b.min && b.passo > 0)) throw new Error(`${p.rotulo}: a faixa tem de ficar entre ${p.min} e ${p.max}, com o máximo maior que o mínimo e o passo maior que zero`);
+      lista.push(b);
+    }
+    return lista;
+  }
+
+  /** O que a tabela pede, em uma frase: quantos parâmetros variam, o tamanho da grade e o que vai rodar. */
+  function resumir_faixas(): void {
+    for (const linha of tabela.querySelectorAll<HTMLTableRowElement>("tr[data-nome]")) {
+      const varia = linha.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked, campo = (c: string) => linha.querySelector<HTMLInputElement>(`[data-campo="${c}"]`)!.valueAsNumber;
+      linha.classList.toggle("parado", !varia);
+      linha.querySelector(".quantos")!.textContent = varia ? grande(tamanho({ nome: "", min: campo("min"), max: campo("max"), passo: campo("passo") })) : "1";
+    }
+    if (el("calibracao_rodar").hasAttribute("disabled")) return; // rodando: a linha de estado é do progresso
+    try {
+      const lista = buscados(), n = pedidas(), total = lista.reduce((p, b) => p * tamanho(b), 1);
+      const plano = !lista.length ? "Nenhum parâmetro marcado: marque os que devem variar."
+        : `${lista.length} parâmetros variando; a grade tem ${grande(total)} combinações: ` + (total <= n ? "roda inteira." : `serão sorteadas ${grande(n)}, espalhadas pelas faixas.`);
+      const tempo = Number.isFinite(segundos_por_combinacao) ? ` Na última rodada, uma combinação a cada ${duracao(segundos_por_combinacao)}: ${grande(Math.min(total, n))} levam uns ${duracao(segundos_por_combinacao * Math.min(total, n))}.` : "";
+      el("calibracao_estado").textContent = plano + tempo + guardadas();
+    } catch (erro) {
+      el("calibracao_estado").textContent = erro instanceof Error ? erro.message : String(erro);
+    }
+  }
+
+  const pedidas = () => Math.max(1, Math.round(el<HTMLInputElement>("calibracao_n").valueAsNumber || 1));
+  const sementes = () => Array.from({ length: Math.max(1, Math.min(30, Math.round(el<HTMLInputElement>("calibracao_sementes").valueAsNumber || 1))) }, (_, k) => k);
+  const guardadas = () => {
+    const n = busca?.resultados.length ?? 0;
+    return n ? ` Guardadas neste navegador: ${grande(n)} combinações, melhor erro ${escrito(Math.min(...busca!.resultados.map(erro_de)))}.` : "";
+  };
+
+  tabela.addEventListener("input", resumir_faixas);
+  el("calibracao_n").addEventListener("input", resumir_faixas);
+
+  // ---------------------------------------------------------------- rodar
+
+  el("calibracao_rodar").addEventListener("click", () => executar("calibracao", contexto, async (progresso, cancelado) => {
+    const { id_modelo, modelo, valores } = contexto.atual();
+    if (!busca || !busca.curvas.length) throw new Error("este modelo não tem curvas do artigo para comparar");
+    const lista = buscados();
+    if (!lista.length) throw new Error("marque pelo menos um parâmetro para variar");
+    const atual = busca, nomes = atual.parametros, s = sementes(), base = structuredClone(valores);
+    const feitas = new Set(atual.resultados.map((r) => `${r.valores.join()}|${r.sementes.join()}`));
+    const todas = combinacoes(lista, pedidas(), 1).lista.map((c): Combinacao => ({ ...Object.fromEntries(nomes.map((n) => [n, base[n] as number])), ...c }));
+    const novas = todas.filter((c) => !feitas.has(`${chave(nomes, c)}|${s.join()}`));
+    const estado = el("calibracao_estado"), inicio = performance.now();
+    if (!novas.length) return void (estado.textContent = `As ${grande(todas.length)} combinações desta tabela já estão feitas.` + guardadas());
+    estado.textContent = `${grande(todas.length - novas.length)} já feitas; rodando ${grande(novas.length)}… (a primeira demora: cada operário roda ${s.length} simulações inteiras)`;
+    let n = 0, melhor = Math.min(Infinity, ...atual.resultados.map(erro_de)), coube = true;
+    await avaliar_em_paralelo(novas.map((c) => ({ id_modelo, valores: { ...base, ...c }, sementes: s })), cancelado, (indice, erro) => {
+      const nulo = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+      atual.resultados.push({ erro: nulo(erro.total), erros: atual.curvas.map((c) => nulo(erro.por_curva[c])), valores: nomes.map((nome) => novas[indice][nome]), sementes: s });
+      coube = guardar();
+      melhor = Math.min(melhor, erro.total);
+      segundos_por_combinacao = (performance.now() - inicio) / 1000 / ++n;
+      progresso(n / novas.length);
+      estado.textContent = `${grande(n)} de ${grande(novas.length)} · uma a cada ${duracao(segundos_por_combinacao)} · faltam uns ${duracao(segundos_por_combinacao * (novas.length - n))} · melhor erro ${escrito(melhor)}`
+        + (coube ? "" : " · o navegador não tem mais espaço: baixe os resultados para não perder os próximos");
+    });
+    estado.textContent = (cancelado() ? `Parado: ${grande(n)} de ${grande(novas.length)} feitas.` : `Pronto: ${grande(n)} combinações em ${duracao((performance.now() - inicio) / 1000)}.`)
+      + guardadas() + " Veja-as na aba Resultados.";
+    atualizar_botoes();
+    if (mostrada === null || mostrada === atual) mostrar_lista(atual);
+  }));
+
+  function atualizar_botoes(): void {
+    const vazia = !busca?.resultados.length;
+    el<HTMLButtonElement>("calibracao_baixar").disabled = el<HTMLButtonElement>("calibracao_apagar").disabled = vazia;
+  }
+
+  el("calibracao_baixar").addEventListener("click", () => {
+    if (busca) baixar(new Blob([JSON.stringify(busca)], { type: "application/json" }), `calibracao_${busca.modelo}_${busca.resultados.length}.json`);
+  });
+  el("calibracao_apagar").addEventListener("click", () => {
+    if (!busca || !confirm(`Apagar as ${busca.resultados.length} combinações guardadas neste navegador? Baixe o .json antes, se quiser guardá-las.`)) return;
+    busca.resultados = [];
+    try { localStorage.removeItem(guardado(busca.modelo)); } catch { /* nada guardado */ }
+    if (mostrada === busca) mostrar_lista(busca);
+    atualizar_botoes();
+    resumir_faixas();
+  });
+
+  // ---------------------------------------------------------------- resultados
+
+  const lista = el<HTMLSelectElement>("resultados_lista");
+  const ordem = () => (mostrada ? [...mostrada.resultados].sort((a, b) => erro_de(a) - erro_de(b)).slice(0, NA_LISTA) : []);
+  let ordenados: Resultado[] = [];
+
+  function mostrar_lista(b: Busca, origem = "guardadas neste navegador"): void {
+    mostrada = b;
+    ordenados = ordem();
+    lista.innerHTML = ordenados.map((r, k) => `<option value="${k}">${k + 1}º · erro ${escrito(r.erro)}</option>`).join("");
+    el("resultados_estado").textContent = b.resultados.length
+      ? `${grande(b.resultados.length)} combinações ${origem}` + (ordenados.length < b.resultados.length ? `; a lista traz as ${ordenados.length} de menor erro.` : ".")
+      : "Nenhuma combinação ainda: rode a Calibração, ou abra um arquivo.";
+    el<HTMLButtonElement>("resultados_rodar").disabled = el<HTMLButtonElement>("resultados_usar").disabled = !ordenados.length;
+    mostrar_detalhe();
+  }
+
+  /** Os valores da configuração escolhida (os que diferem dos controles) e o erro de cada curva. */
+  function mostrar_detalhe(): void {
+    const r = ordenados[Number(lista.value)], detalhe = el("resultados_detalhe");
+    if (!r || !mostrada) return void detalhe.replaceChildren();
+    const { modelo, valores } = contexto.atual(), m = mostrada;
+    const diferentes = m.parametros.map((n, k) => [n, r.valores[k]] as const).filter(([n, v]) => modelo.parametros[n] && valores[n] !== v);
+    detalhe.innerHTML = `<caption>Erro total ${escrito(r.erro)} · sementes ${r.sementes.join(", ")}</caption>`
+      + `<tr><th>parâmetro</th><th>nesta configuração</th><th>nos controles</th></tr>`
+      + (diferentes.length ? diferentes.map(([n, v]) => `<tr><td>${modelo.parametros[n].rotulo}</td><td>${escrito(v)}</td><td>${escrito(valores[n] as number)}</td></tr>`).join("")
+        : `<tr><td colspan="3">todos iguais aos controles</td></tr>`)
+      + `<tr><th>curva do artigo</th><th>erro</th><th></th></tr>`
+      + m.curvas.map((c, k) => `<tr><td>${c}</td><td>${escrito(r.erros[k])}</td><td></td></tr>`).join("");
+  }
+  lista.addEventListener("change", mostrar_detalhe);
+
+  /** Os valores de uma configuração por cima dos controles de agora. */
+  const valores_de = (r: Resultado): Valores => {
+    const { modelo, valores } = contexto.atual();
+    return { ...structuredClone(valores), ...Object.fromEntries(mostrada!.parametros.map((n, k) => [n, r.valores[k]]).filter(([n]) => modelo.parametros[n as string])) };
+  };
+
+  el("resultados_rodar").addEventListener("click", () => executar("resultados", contexto, async (progresso, cancelado) => {
+    const r = ordenados[Number(lista.value)];
+    if (!r) return;
+    const { id_modelo, modelo } = contexto.atual(), valores = valores_de(r), fonte = abrir_fonte();
+    if (mostrada!.modelo !== id_modelo) throw new Error(`estes resultados são do modelo "${mostrada!.modelo}": escolha-o no alto da página`);
+    try {
+      const tabela = await rodar_conjunto({ fonte, id_modelo, modelo, valores, sementes: r.sementes, passos: modelo.passos ?? 0, progresso, cancelado });
+      graficos.preparar(modelo, tabela, valores);
+      graficos.atualizar();
+    } finally {
+      fonte.fechar();
+    }
+  }));
+  el("resultados_usar").addEventListener("click", () => {
+    const r = ordenados[Number(lista.value)];
+    if (r) contexto.carregar({ modelo: mostrada!.modelo, valores: valores_de(r), erro_total: r.erro }, `Resultados, ${Number(lista.value) + 1}º`);
+  });
+
+  el("resultados_abrir").addEventListener("click", () => el("resultados_arquivo").click());
+  el("resultados_arquivo").addEventListener("change", async () => {
+    const entrada = el<HTMLInputElement>("resultados_arquivo"), arquivo = entrada.files?.[0];
+    entrada.value = ""; // para o mesmo arquivo poder ser aberto de novo
+    if (!arquivo) return;
+    try {
+      const texto = await arquivo.text();
+      mostrar_lista(arquivo.name.toLowerCase().endsWith(".csv") ? do_csv(texto) : JSON.parse(texto) as Busca, `em ${arquivo.name}`);
+    } catch (erro) {
+      contexto.avisar(`Não deu para abrir ${arquivo.name}: ${erro instanceof Error ? erro.message : erro}`);
+    }
+  });
+
+  /** O CSV da linha de comando (calibrar.ts) na forma de uma busca: uma coluna erro:<curva> por curva, uma por parâmetro numérico. */
+  function do_csv(texto: string): Busca {
+    const { colunas, linhas } = ler_csv(texto), { id_modelo, modelo } = contexto.atual();
+    if (!colunas.includes("erro_total")) throw new Error("não é um CSV da busca (falta a coluna erro_total)");
+    const curvas = colunas.filter((c) => c.startsWith("erro:")), parametros = colunas.filter((c) => modelo.parametros[c]?.tipo === "numero");
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    return {
+      modelo: id_modelo, parametros, curvas: curvas.map((c) => c.slice(5)),
+      // ponytail: o CSV não diz as sementes; a linha de comando usa 0 a 2 por padrão
+      resultados: linhas.map((l) => ({ erro: n(l.erro_total), erros: curvas.map((c) => n(l[c])), valores: parametros.map((p) => Number(l[p])), sementes: [0, 1, 2] })),
+    };
+  }
+
+  // ---------------------------------------------------------------- a tela
+
+  return {
+    ao_trocar_modelo() {
+      const remoto = new URLSearchParams(location.search).has("motor");
+      ler_guardada();
+      montar_faixas();
+      const sem_curvas = !busca!.curvas.length;
+      el("calibracao_indisponivel").hidden = !(remoto || sem_curvas);
+      el("calibracao_indisponivel").textContent = remoto ? "A calibração roda só os modelos em TypeScript do próprio aplicativo, não um motor externo (?motor=)."
+        : "Este modelo não tem curvas do artigo para comparar: a calibração não tem o que medir.";
+      el<HTMLButtonElement>("calibracao_rodar").disabled = remoto || sem_curvas;
+      atualizar_botoes();
+      resumir_faixas();
+      // ponytail: só limpa a tela; trocar o tema depois redesenha os gráficos do modelo anterior até a próxima rodada
+      el("resultados_graficos").replaceChildren();
+      mostrar_lista(busca!);
+    },
+    ao_mudar_valores() {
+      mostrar_atuais(contexto.atual().valores);
+      mostrar_detalhe();
+    },
+    definir_tema(escuro) {
+      graficos.definir_tema(escuro);
+    },
+    ao_mudar_escala_do_artigo() {
+      graficos.atualizar();
+    },
+  };
+}

@@ -4,7 +4,7 @@
  * ponte. Tudo o que cruza a fronteira é dado puro, nunca função. A descrição para quem for ligar
  * outro motor está em PROTOCOLO.md.
  */
-import type { Grafico, ItemLegenda, Modelo, Painel, Parametro, Referencia, Retrato, Valores } from "./contrato.ts";
+import type { Grafico, ItemLegenda, Modelo, Painel, Parametro, Retrato, Valores } from "./contrato.ts";
 
 /** Muda quando as mensagens ou o formato binário mudarem de forma incompatível. */
 export const VERSAO = 1;
@@ -22,7 +22,6 @@ export interface Descricao {
   graficos?: Grafico[];
   /** As séries da tabela ao lado da animação; sem isso, todas. */
   monitores?: string[];
-  referencias_de_parametro?: Record<string, Referencia[]>;
   /** O rótulo de cada passo, de 0 a `passos`, para o eixo dos gráficos. Só em modelos com fim. */
   rotulos?: string[];
 }
@@ -50,11 +49,11 @@ export interface Quadro {
 
 /** A descrição de um modelo escrito em TypeScript. */
 export function descrever(modelo: Modelo<any>): Descricao {
-  const { nome, parametros, paineis, passos, passos_por_segundo, passos_por_marca, legenda, graficos, monitores, referencias_de_parametro } = modelo;
+  const { nome, parametros, paineis, passos, passos_por_segundo, passos_por_marca, legenda, graficos, monitores } = modelo;
   const rotulos = passos !== undefined && modelo.rotulo_do_passo
     ? Array.from({ length: passos + 1 }, (_, t) => modelo.rotulo_do_passo!(t)) : undefined;
   // passa pelo JSON para sair como dado puro, sem os campos indefinidos
-  return JSON.parse(JSON.stringify({ nome, parametros, paineis, passos, passos_por_segundo, passos_por_marca, legenda, graficos, monitores, referencias_de_parametro, rotulos }));
+  return JSON.parse(JSON.stringify({ nome, parametros, paineis, passos, passos_por_segundo, passos_por_marca, legenda, graficos, monitores, rotulos }));
 }
 
 // ---------------------------------------------------------------- o quadro em binário

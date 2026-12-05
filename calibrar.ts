@@ -1,7 +1,8 @@
 /**
  * Procura os parâmetros que mais aproximam um modelo das curvas do artigo (as `referencias` dos
- * gráficos), sem tela, nos núcleos da máquina. Testar todas as combinações não dá: só a economia
- * tem 17 parâmetros numéricos. Então a busca tem duas fases:
+ * gráficos), sem tela, nos núcleos da máquina: a mesma busca da aba Calibração, para buscas longas
+ * e com o refino. As contas estão em nucleo/calibracao.ts. Testar todas as combinações não dá: só a
+ * economia tem 17 parâmetros numéricos. Então a busca tem duas fases:
  *
  *   node calibrar.ts economia --sortear 2000 --saida calibracao.csv     sorteia combinações nas faixas
  *   node calibrar.ts economia --refinar 5 --saida calibracao.csv        mexe um parâmetro por vez nas 5 melhores
@@ -11,13 +12,13 @@
  * busca). Os outros numéricos variam entre o mínimo e o máximo do modelo, menos n_trabalhadores e
  * dias_aquecimento, que só mudam o custo. O erro de uma combinação é a média, entre as sementes, de
  * cada série, comparada às curvas do artigo que valem no primeiro painel (na economia, "Sem ajuda"):
- * para cada curva, |artigo − simulação| médio dividido pelo nível médio da curva; o erro total é a
- * média desses erros relativos, uma curva um voto.
+ * para cada curva, |artigo − simulação| médio dividido pelo nível médio das curvas da mesma figura;
+ * o erro total é a média desses erros relativos, uma curva um voto.
  *
  * O CSV de saída é a memória da busca: cada resultado entra nele assim que chega, Ctrl+C não perde
  * nada, e rodar o mesmo comando de novo pula as combinações já feitas (o sorteio é repetível: a
  * mesma --semente-da-busca e o mesmo --sortear dão a mesma lista). A melhor combinação fica em
- * <saida>_melhor.json, no formato do parametros.json da tela, que o botão "Carregar parâmetros" lê.
+ * <saida>_melhor.json, no formato do parametros.json da tela. A aba Resultados abre o CSV.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -25,111 +26,17 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { MODELOS } from "./modelos/indice.ts";
+import { amostrar, avaliar, chave, nome_da_curva, numericos, referencias_do_painel, vizinhos } from "./nucleo/calibracao.ts";
+import type { Buscado, Combinacao, Erro } from "./nucleo/calibracao.ts";
 import { problema_do_valor, valores_iniciais } from "./nucleo/contrato.ts";
-import type { Modelo, Referencia, Valores } from "./nucleo/contrato.ts";
-import { curva_de_referencia, fator_pre_choque, vale_no_painel } from "./nucleo/referencia.ts";
-import { Rodada } from "./nucleo/rodada.ts";
-import { Sorteio } from "./nucleo/sorteio.ts";
+import type { Modelo } from "./nucleo/contrato.ts";
 import { ler_csv } from "./nucleo/tabela.ts";
-
-/** Um parâmetro numérico da busca, com a faixa em que ele pode variar. */
-export interface Buscado { nome: string; min: number; max: number; passo: number }
-
-/** Uma combinação: o valor de cada parâmetro numérico do modelo, buscado ou fixado. */
-export type Combinacao = Record<string, number>;
-
-export interface Erro { total: number; por_curva: Record<string, number> }
 
 /** O refino continua enquanto cada rodada baixar o erro ao menos isto, em fração do erro anterior. */
 const GANHO_MINIMO = 0.005;
 
 /** Os parâmetros que só mudam o custo da rodada: ficam fora da busca a menos que --param os cite. */
 const SO_CUSTO = ["n_trabalhadores", "dias_aquecimento"];
-
-/** O valor arredondado à grade do passo e limitado à faixa. */
-const na_grade = (b: Buscado, v: number): number =>
-  Math.min(b.max, Math.max(b.min, Number((b.min + Math.round((v - b.min) / b.passo) * b.passo).toFixed(10))));
-
-/**
- * Hipercubo latino: n combinações em que cada parâmetro visita, uma vez cada, as n fatias iguais da
- * sua faixa, em ordem sorteada. A mesma semente dá a mesma lista.
- */
-export function amostrar(buscados: Buscado[], n: number, semente: number): Combinacao[] {
-  const sorteio = new Sorteio(semente);
-  const colunas = buscados.map((b) => {
-    const fatias = Array.from({ length: n }, (_, i) => i);
-    for (let i = n - 1; i > 0; i--) { const j = sorteio.abaixo(i + 1); [fatias[i], fatias[j]] = [fatias[j], fatias[i]]; }
-    return fatias.map((f) => na_grade(b, b.min + ((f + sorteio.aleatorio()) / n) * (b.max - b.min)));
-  });
-  return Array.from({ length: n }, (_, i) => Object.fromEntries(buscados.map((b, k) => [b.nome, colunas[k][i]])));
-}
-
-/** Os vizinhos de uma combinação: cada parâmetro buscado um passo para cima e um para baixo, dentro da faixa. */
-export function vizinhos(base: Combinacao, buscados: Buscado[]): Combinacao[] {
-  const lista: Combinacao[] = [];
-  for (const b of buscados) for (const sinal of [-1, 1]) {
-    const v = na_grade(b, base[b.nome] + sinal * b.passo);
-    if (v !== base[b.nome]) lista.push({ ...base, [b.nome]: v });
-  }
-  return lista;
-}
-
-/** As curvas do artigo que valem no primeiro painel do modelo (na economia, "Sem ajuda"). */
-export function referencias_do_painel(modelo: Modelo<any>, valores: Valores): Referencia[] {
-  return (modelo.graficos ?? []).flatMap((g) => g.referencias ?? []).filter((r) => vale_no_painel(r, valores, modelo.paineis?.[0]));
-}
-
-/** O nome da coluna de uma curva no CSV: "Fig. 11b · consumo (kg por dia)". Sem vírgula, para o CSV ser lido por split. */
-export const nome_da_curva = (ref: Referencia): string => `${ref.rotulo.replace(/^artigo, /, "")} · ${ref.serie}`.replaceAll(",", ";");
-
-/**
- * O erro relativo de cada curva do artigo contra `media[serie][passo]` (a conta da tela: as curvas
- * em dólares entram ajustadas ao nível da véspera), e a média deles. O erro de uma curva é dividido
- * pelo nível médio das curvas da mesma figura (uma figura, uma unidade): assim uma curva que é zero
- * no artigo, como a migração de cidade para cidade, conta na escala das vizinhas. Infinity se alguma
- * curva não pôde ser comparada (a simulação deu NaN, ou não há véspera).
- */
-export function erro_do_artigo(refs: Referencia[], media: Record<string, number[]>, valores: Valores): Erro {
-  const medidas = refs.map((ref) => {
-    const serie = media[ref.serie] ?? [], x = serie.map((_, t) => t);
-    const fator = ref.dolares ? fator_pre_choque(ref, serie[ref.pontos[0][0] - 1]) : 1;
-    const { y, erro } = curva_de_referencia(ref, x, serie, fator, valores);
-    const presentes = y.filter((v): v is number => v !== null);
-    return { ref, erro, soma: presentes.reduce((s, v) => s + Math.abs(v), 0), n: presentes.length };
-  });
-  const por_curva: Record<string, number> = {};
-  for (const m of medidas) {
-    const da_figura = medidas.filter((o) => o.ref.rotulo === m.ref.rotulo);
-    const nivel = da_figura.reduce((s, o) => s + o.soma, 0) / da_figura.reduce((s, o) => s + o.n, 0);
-    por_curva[nome_da_curva(m.ref)] = m.erro / nivel;
-  }
-  const erros = Object.values(por_curva);
-  return { total: erros.length && erros.every(Number.isFinite) ? erros.reduce((s, e) => s + e, 0) / erros.length : Infinity, por_curva };
-}
-
-/** Roda o primeiro painel do modelo nas sementes, tira a média das séries que o artigo tem, e mede o erro. */
-export function avaliar(modelo: Modelo<any>, valores: Valores, sementes: number[]): Erro {
-  if (modelo.passos === undefined) throw new Error(`o modelo "${modelo.nome}" não tem fim: a busca precisa de um`);
-  const refs = referencias_do_painel(modelo, valores), series = [...new Set(refs.map((r) => r.serie))];
-  const media: Record<string, number[]> = Object.fromEntries(series.map((s) => [s, []]));
-  for (const semente of sementes) {
-    const rodada = new Rodada({ ...modelo, paineis: modelo.paineis?.slice(0, 1) }, valores, semente);
-    for (let t = 0; ; t++) {
-      const agora = rodada.series()[0].series;
-      for (const s of series) media[s][t] = (media[s][t] ?? 0) + agora[s] / sementes.length;
-      if (rodada.terminou) break;
-      rodada.passo();
-    }
-  }
-  return erro_do_artigo(refs, media, valores);
-}
-
-// ---------------------------------------------------------------- a memória: o CSV (lido de volta por ler_csv, em nucleo/tabela.ts)
-
-/** O nome dos parâmetros numéricos do modelo, na ordem em que ele os declara: são as colunas e a chave de uma combinação. */
-const numericos = (modelo: Modelo<any>): string[] => Object.entries(modelo.parametros).filter(([, p]) => p.tipo === "numero").map(([nome]) => nome);
-
-const chave = (nomes: string[], c: Combinacao): string => nomes.map((n) => c[n]).join(",");
 
 // ---------------------------------------------------------------- os operários
 

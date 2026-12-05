@@ -57,8 +57,6 @@ test("o JSON do artigo: 68 curvas nas unidades do simulador", () => {
   assert.equal(CURVAS["13/vila_cidade"].vezes_parametro, "n_trabalhadores");
 });
 
-test("toda referência do modelo aponta para uma série que ele registra", () => {
-  const series = new Set((economia.graficos ?? []).flatMap((g) => g.series));
+test("toda referência do modelo aponta para uma série do seu gráfico", () => {
   for (const g of economia.graficos ?? []) for (const r of g.referencias ?? []) assert.ok(g.series.includes(r.serie), `${g.titulo}: ${r.serie}`);
-  for (const r of Object.values(economia.referencias_de_parametro ?? {}).flat()) assert.ok(series.has(r.serie), r.serie);
 });

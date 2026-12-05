@@ -1,8 +1,8 @@
 /**
  * A tela: monta os controles a partir da descrição do modelo, conduz o relógio da aba Simulação
- * (rodar, pausar, +1 passo, reiniciar) e liga a fonte de quadros à vista e aos gráficos. As abas
- * Conjunto e Varredura ficam em experimentos.ts. Não conhece nenhum modelo: tudo o que sabe
- * deles chega pela fonte.
+ * (rodar, pausar, +1 passo, reiniciar) e liga a fonte de quadros à vista e aos gráficos. A aba
+ * Conjunto fica em experimentos.ts; Calibração e Resultados, em calibracao.ts. Não conhece nenhum
+ * modelo: tudo o que sabe deles chega pela fonte.
  */
 import "uplot/dist/uPlot.min.css";
 import "./estilo.css";
@@ -11,6 +11,7 @@ import type { Valores } from "../nucleo/contrato.ts";
 import type { Descricao, Quadro } from "../nucleo/protocolo.ts";
 import type { Tabela } from "../nucleo/tabela.ts";
 import { anotar, nova_tabela } from "./conjunto.ts";
+import { montar_calibracao } from "./calibracao.ts";
 import { montar_controles } from "./controles.ts";
 import { montar_experimentos } from "./experimentos.ts";
 import { baixar, exportar_zip } from "./exportar.ts";
@@ -50,12 +51,14 @@ let fracao = 1; // quanto do caminho entre `anterior` e `atual` já foi desenhad
 let rodando = false, aguardando = false;
 let tabela: Tabela = nova_tabela(modelo); // as séries da rodada em curso, para os gráficos e a exportação
 
-const experimentos = montar_experimentos({
+// as abas Conjunto, Calibração e Resultados: todas ouvem as mesmas mudanças da tela
+const contexto = {
   atual: () => ({ id_modelo, modelo, valores }),
   escuro: () => el<HTMLInputElement>("tema").checked,
   avisar,
   carregar: carregar_parametros,
-});
+};
+const experimentos = [montar_experimentos(contexto), montar_calibracao(contexto)];
 
 function pedir_passo(): void {
   if (!aguardando && !proximo && atual && !atual.fim) {
@@ -172,7 +175,7 @@ function quadro_de_tela(agora: number): void {
 requestAnimationFrame(quadro_de_tela);
 
 function ao_mudar_valores(): void {
-  experimentos.ao_mudar_valores();
+  for (const e of experimentos) e.ao_mudar_valores();
   reiniciar();
 }
 
@@ -213,7 +216,7 @@ function escolher_modelo(id: string): void {
   montar_controles(el("parametros"), modelo, valores, ao_mudar_valores);
   el("legenda").innerHTML = (modelo.legenda ?? [])
     .map((item) => `<li><i style="--cor:${hex(item.cor)}${Math.round((item.alfa ?? 1) * 255).toString(16).padStart(2, "0")}">${MARCAS[item.marca ?? 0]}</i>${item.rotulo}</li>`).join("");
-  experimentos.ao_trocar_modelo();
+  for (const e of experimentos) e.ao_trocar_modelo();
   reiniciar();
 }
 
@@ -223,7 +226,7 @@ function definir_tema(escuro: boolean): void {
   el<HTMLInputElement>("tema").checked = escuro;
   vista.definir_tema(escuro);
   graficos.definir_tema(escuro);
-  experimentos.definir_tema(escuro);
+  for (const e of experimentos) e.definir_tema(escuro);
   try { localStorage.setItem("tema", escuro ? "escuro" : "claro"); } catch { /* navegação privada: só não guarda */ }
 }
 
@@ -286,7 +289,7 @@ el("tema").addEventListener("change", () => definir_tema(el<HTMLInputElement>("t
 el("artigo").addEventListener("change", () => {
   definir_escala_do_artigo(el<HTMLSelectElement>("artigo").value as EscalaDoArtigo);
   graficos.atualizar();
-  experimentos.ao_mudar_escala_do_artigo();
+  for (const e of experimentos) e.ao_mudar_escala_do_artigo();
 });
 
 let tema_guardado: string | null = null;

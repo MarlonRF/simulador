@@ -29,7 +29,8 @@
       <div class="abas" role="tablist" aria-label="O que fazer com o modelo">
         <button role="tab" id="aba_simulacao" aria-controls="painel_simulacao" aria-selected="true">Simulação</button>
         <button role="tab" id="aba_conjunto" aria-controls="painel_conjunto" aria-selected="false">Conjunto</button>
-        <button role="tab" id="aba_varredura" aria-controls="painel_varredura" aria-selected="false">Calibração</button>
+        <button role="tab" id="aba_calibracao" aria-controls="painel_calibracao" aria-selected="false">Calibração</button>
+        <button role="tab" id="aba_resultados" aria-controls="painel_resultados" aria-selected="false">Resultados</button>
       </div>
 
       <section id="painel_simulacao" role="tabpanel" aria-labelledby="aba_simulacao">
@@ -79,41 +80,38 @@
         <div class="rolagem"><table id="conjunto_tabela" class="resultados"></table></div>
       </section>
 
-      <section id="painel_varredura" role="tabpanel" aria-labelledby="aba_varredura" hidden>
-        <h3>Um parâmetro de cada vez</h3>
-        <p class="nota">Roda um conjunto para cada valor de um parâmetro e mostra o resultado do fim das rodadas conforme esse valor. Os outros parâmetros ficam como estão ao lado. Na economia, com o parâmetro <code>choque</code> e "ler no passo" 540, é a Fig. 20 do artigo.</p>
+      <section id="painel_calibracao" role="tabpanel" aria-labelledby="aba_calibracao" hidden>
+        <p class="nota">Procura os parâmetros que deixam a simulação mais perto das curvas do artigo. Marque os parâmetros que variam e diga de quanto a quanto, de quanto em quanto; os desmarcados ficam no valor dos controles ao lado. Cada combinação roda no painel "Sem ajuda" e recebe um erro: a média, entre as curvas do artigo, da distância à simulação dividida pelo nível da curva (0 é igual ao artigo). Os resultados ficam guardados neste navegador: parar e começar de novo continua de onde parou. Veja-os na aba Resultados.</p>
+        <p id="calibracao_indisponivel" class="nota" hidden></p>
+        <div class="rolagem"><table id="calibracao_faixas" class="resultados faixas"></table></div>
         <div class="barra">
-          <label title="O parâmetro que muda de um conjunto para o outro. Só entram os numéricos.">parâmetro <select id="varredura_parametro"></select></label>
-          <label>de <input id="varredura_de" type="number"></label>
-          <label>até <input id="varredura_ate" type="number"></label>
-          <label title="A distância entre um valor e o seguinte. De 0 a 14, de 2 em 2, são 8 valores.">de quanto em quanto <input id="varredura_salto" type="number"></label>
-          <label title="Quantas rodadas, com sementes diferentes, para cada valor do parâmetro.">simulações por valor <input id="varredura_n" type="number" min="2" max="1000" step="1" value="30"></label>
-          <label>primeira semente <input id="varredura_semente" type="number" min="0" step="1" value="0"></label>
-          <button id="varredura_rodar" class="principal">Rodar varredura</button>
-          <button id="varredura_cancelar" hidden>Cancelar</button>
-          <progress id="varredura_progresso" max="1" value="0" hidden></progress>
-          <button id="varredura_exportar" disabled>Exportar (.zip)</button>
+          <label title="Se a grade (todas as combinações das faixas) couber neste número, ela roda inteira; senão, este número de combinações é sorteado nas faixas, todos os parâmetros variando ao mesmo tempo, espalhados para cobrir cada faixa por igual.">combinações <input id="calibracao_n" type="number" min="1" max="100000" step="1" value="500"></label>
+          <label title="Cada combinação roda nestas sementes e o erro é medido na média delas: uma rodada só tem muito acaso. As sementes são 0, 1, 2…">sementes por combinação <input id="calibracao_sementes" type="number" min="1" max="30" step="1" value="3"></label>
+          <button id="calibracao_rodar" class="principal">Começar</button>
+          <button id="calibracao_cancelar" hidden>Parar</button>
+          <progress id="calibracao_progresso" max="1" value="0" hidden></progress>
         </div>
+        <p id="calibracao_estado" class="nota" aria-live="polite"></p>
         <div class="barra">
-          <label title="O número cujo valor no fim das rodadas vai para o gráfico. Trocar a série não roda nada de novo.">série <select id="varredura_serie"></select></label>
-          <label title="O passo da rodada em que o valor é lido; vazio, o último. Na economia, a Fig. 20 do artigo lê no dia 360 (passo 540).">ler no passo <input id="varredura_passo" type="number" min="0" step="1" placeholder="o último"></label>
-          <label>faixa em volta da média
-            <select id="varredura_faixa">
-              <option value="min_max">do mínimo ao máximo</option>
-              <option value="quartis">do 1º ao 3º quartil</option>
-              <option value="desvio">um desvio-padrão para cada lado</option>
-            </select></label>
+          <button id="calibracao_baixar" disabled>Baixar resultados (.json)</button>
+          <button id="calibracao_apagar" disabled>Apagar resultados</button>
         </div>
-        <div id="varredura_graficos" class="graficos"></div>
+      </section>
 
-        <h3>Os resultados da busca automática</h3>
-        <p class="nota">Fora da tela, <code>npm run calibrar</code> testa centenas de combinações de parâmetros e grava cada uma, com o erro em relação às curvas do artigo, num CSV. Abra esse CSV aqui: as combinações aparecem da melhor para a pior, e clicar numa linha põe os parâmetros dela nos controles e volta à Simulação. Um <code>_melhor.json</code> da busca ou um <code>parametros.json</code> exportado também entram.</p>
+      <section id="painel_resultados" role="tabpanel" aria-labelledby="aba_resultados" hidden>
+        <p class="nota">As combinações testadas na Calibração, da de menor erro para a de maior. Escolha uma e mostre os gráficos: a simulação roda com aqueles parâmetros, nas mesmas sementes, e cada gráfico traz a curva do artigo pontilhada e o erro embaixo do título.</p>
         <div class="barra">
-          <button id="calibracao_abrir" class="principal">Abrir resultados (.csv ou .json)</button>
-          <input id="calibracao_arquivo" type="file" accept=".csv,.json,text/csv,application/json" hidden>
-          <span id="calibracao_estado" class="nota" aria-live="polite"></span>
+          <label>configuração <select id="resultados_lista"></select></label>
+          <button id="resultados_rodar" class="principal" disabled>Mostrar gráficos</button>
+          <button id="resultados_cancelar" hidden>Cancelar</button>
+          <progress id="resultados_progresso" max="1" value="0" hidden></progress>
+          <button id="resultados_usar" disabled title="Põe os valores desta configuração nos controles e volta à Simulação.">Usar nos controles</button>
+          <button id="resultados_abrir" title="Um .json baixado na Calibração, ou o .csv da linha de comando (npm run calibrar). Sem abrir nada, a lista mostra os resultados guardados neste navegador.">Abrir arquivo (.json ou .csv)</button>
+          <input id="resultados_arquivo" type="file" accept=".json,.csv,application/json,text/csv" hidden>
         </div>
-        <div class="rolagem"><table id="calibracao_tabela" class="resultados"></table></div>
+        <p id="resultados_estado" class="nota" aria-live="polite"></p>
+        <div class="rolagem"><table id="resultados_detalhe" class="resultados"></table></div>
+        <div id="resultados_graficos" class="graficos"></div>
       </section>
     </main>
   </div>

@@ -596,14 +596,15 @@ const linhas = (titulo: string, series: string[], eixo: string, ajuda: string, e
 // sem política vão no painel "Sem ajuda"; as com dinheiro ou alimento, no "Com ajuda", conforme o
 // controle `ajuda`. O "alimento_externo" do notebook é comparado à curva de alimento do artigo.
 const SEM = { com_ajuda: false }, DINHEIRO = { com_ajuda: true, ajuda: "dinheiro" }, ALIMENTO = { com_ajuda: true, ajuda: ["alimento", "alimento_externo"] };
-type Curva = { rotulo: string; pontos: number[][]; dolares: boolean; vezes_parametro?: string; passo?: number; vespera?: number };
+type Curva = { rotulo: string; pontos: number[][]; dolares: boolean; vezes_parametro?: string };
 const CURVAS = ARTIGO as Record<string, Curva>;
 
 /** A curva `chave` ("11b/media") do artigo acompanhando `serie`, nos painéis em que `quando` vale. */
 function ref(chave: string, serie: string, quando?: Record<string, unknown>): Referencia {
   const c = CURVAS[chave];
   if (!c) throw new Error(`economia_artigo.json não tem a curva ${chave}`);
-  return { ...c, pontos: c.pontos as [number, number][], serie, ...(quando ? { quando } : {}) };
+  const { rotulo, pontos, dolares, vezes_parametro } = c; // o JSON traz também o passo e a véspera da Fig. 20, que a tela não usa mais
+  return { rotulo, pontos: pontos as [number, number][], dolares, ...(vezes_parametro ? { vezes_parametro } : {}), serie, ...(quando ? { quando } : {}) };
 }
 /** As três curvas de uma figura de política (16 a 19), uma por painel. */
 const politicas = (fig: string, serie: string) => [ref(`${fig}/sem_politica`, serie, SEM), ref(`${fig}/dinheiro`, serie, DINHEIRO), ref(`${fig}/alimento`, serie, ALIMENTO)];
@@ -672,12 +673,6 @@ export const economia: Modelo<Economia> = {
     linhas("Ajuda recebida", [TRANSFERENCIA, DOADO], "por trabalhador por dia", "A ajuda média por trabalhador: em dinheiro (moeda) e em alimento (kg).",
       { rotulos: ["dinheiro (moeda)", "alimento (kg)"] }),
   ],
-  // a Fig. 20 do artigo: nove medidas um ano depois da enchente, conforme o tamanho do choque
-  referencias_de_parametro: { choque: [
-    ref("20a/renda_real", RENDA_REAL, SEM), ref("20b/preco", PRECO, SEM), ref("20c/rural", RURAL, SEM), ref("20d/consumo", CONSUMO, SEM),
-    ref("20e/poupanca", POUPANCA, SEM), ref("20f/fome", FOME, SEM), ref("20g/usa_poupanca", USA_POUPANCA, SEM), ref("20h/taxa_poupanca", TAXA, SEM),
-    ref("20i/gini_consumo", GINI_CONSUMO, SEM),
-  ] },
   monitores: [CONSUMO, PRECO, RURAL, FOME, POUPANCA],
   criar,
   passo: (e, _valores, sorteio) => um_dia(e, sorteio),
