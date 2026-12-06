@@ -319,9 +319,6 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
     const validas = m ? melhores_de(m).filter((r): r is Resultado & { erro: number } => r.erro !== null) : [];
     el("resultados_perfis_bloco").hidden = validas.length < 2;
     if (!m || validas.length < 2) return;
-    // o eixo vertical corta no 90º percentil: as combinações que deram muito errado esmagariam o resto
-    const erros = validas.map((r) => r.erro).sort((a, b) => a - b), p90 = erros[Math.floor(0.9 * (erros.length - 1))];
-    const faixa_y: [number, number] = [erros[0] * 0.9, Math.max(p90, erros[0] * 1.2) * 1.05];
     const escuro = contexto.escuro(), cores = escuro ? ["#6FB1EA", "#E58A95", "#F2F2F2"] : ["#1F6FB2", "#B23A48", "#1A1A1A"];
     const no_modelo = m.parametros.map((nome) => !!modelo.parametros[nome]);
     const por_parametro = m.parametros.flatMap((nome, k) => {
@@ -336,6 +333,13 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
     }).sort((a, b) => b.perfil.efeito - a.perfil.efeito);
     for (const { rotulo, pontos, exata, perfil: pf } of por_parametro) {
       const no_contorno = new Set(pf.contorno); // o contorno guarda os próprios pares de `pontos`
+      // o eixo vertical na escala da linha deste gráfico, com uma folga; os pontos muito acima dela
+      // ficam de fora. Com 8 pontos ou mais na linha, o pico isolado (uma faixa só com combinações
+      // ruins) também fica de fora; uma linha plana ganha ±5 % para não exagerar o ruído
+      const linha_y = pf.contorno.map(([, e]) => e).sort((a, b) => a - b), baixo = linha_y[0];
+      const alto = linha_y[linha_y.length >= 8 ? Math.floor(0.9 * (linha_y.length - 1)) : linha_y.length - 1];
+      const folga = Math.max((alto - baixo) * 0.15, baixo * 0.05);
+      const faixa_y: [number, number] = [Math.max(0, baixo - folga), alto + folga];
       const peca = peca_de_linhas(caixa_perfis, escuro, rotulo, [
         { rotulo: "combinações", cor: cores[0], solta: true },
         { rotulo: exata ? "só este parâmetro variando" : "menor erro de cada faixa", cor: cores[1], esparsa: true },

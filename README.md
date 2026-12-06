@@ -204,7 +204,7 @@ Medido em 27/11/2026: a vila com 30 sementes × 16 antecedências × 2 valores d
 - A linha liga o menor erro de cada faixa do parâmetro (o contorno de baixo da nuvem); são √n faixas, de 3 a 15, para cada faixa ter pontos bastantes. Onde ela desce mais é onde está o mínimo.
 - Se só um parâmetro variou (marque só ele na Calibração), as combinações em que os outros ficaram nos valores dos controles viram a linha exata, "só este parâmetro variando".
 - A tracejada é a parábola ajustada à linha por mínimos quadrados. O vértice dela é o "mínimo estimado" só quando a linha desce e sobe, o vértice cai dentro da faixa e a parábola explica ao menos metade da linha (R² ≥ 0,5); senão, o gráfico diz por quê: a linha é plana (o parâmetro quase não mexe no erro), irregular (poucas combinações, ou o erro não tem forma de U), ou o menor erro está numa ponta da faixa (vale estender a faixa daquele lado).
-- O eixo vertical corta no 90º percentil dos erros.
+- O eixo vertical de cada gráfico se ajusta à linha dele, com uma folga; os pontos muito acima dela, e um pico isolado da linha, ficam de fora.
 
 Achado em 05/12/2026: o salário por kg produzido (`lam`) não mexe no erro (de 0,5 a 2, a linha é plana). Ele multiplica todo o dinheiro da economia, e as curvas do artigo em dólares são comparadas depois de ajustadas ao nível da véspera.
 

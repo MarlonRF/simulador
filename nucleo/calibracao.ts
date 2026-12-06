@@ -89,7 +89,7 @@ export interface Perfil {
 
 /**
  * O erro conforme um parâmetro. `pontos` são [valor, erro] de cada combinação; os erros infinitos
- * ficam de fora. Com até 2 × `faixas` valores distintos (uma grade), cada valor é uma faixa; senão,
+ * ficam de fora. Com até `faixas` valores distintos (uma grade), cada valor é uma faixa; senão,
  * `faixas` faixas de largura igual. Sem `faixas`, √n, de 3 a 15: com poucas combinações, faixas
  * demais ficam com um ponto só, e o contorno vira ruído. `Infinity` faz de cada valor uma faixa
  * (um parâmetro só variando: o contorno é a curva exata). O ponto de menor erro de cada faixa entra
@@ -103,7 +103,7 @@ export function perfil(pontos: [number, number][], faixas?: number): Perfil {
   faixas ??= Math.max(3, Math.min(15, Math.round(Math.sqrt(validos.length))));
   const xs = validos.map(([x]) => x), menor = Math.min(...xs), maior = Math.max(...xs);
   const distintos = [...new Set(xs)].sort((a, b) => a - b);
-  const faixa_de = distintos.length <= 2 * faixas
+  const faixa_de = distintos.length <= faixas
     ? (x: number) => distintos.indexOf(x)
     : (x: number) => Math.min(faixas! - 1, Math.floor(((x - menor) / (maior - menor)) * faixas!));
   const melhor = new Map<number, [number, number]>();
