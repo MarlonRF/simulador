@@ -61,6 +61,8 @@ interface Regras {
   delta: number; beta: number; peso_alimento: number; n_sorteios: number; choque: number; x_max: number; passo_oferta: number;
   alta_sem_oferta: number; prob_avaliar: number; horizonte_poupanca: number; dias_aquecimento: number; dias_no_fundo: number;
   dias_de_recuperacao: number;
+  /** De quantos em quantos dias o modelo faz as contas (1 no notebook e no artigo). */
+  dias_por_passo: number;
 }
 
 /**
@@ -72,8 +74,10 @@ export interface Economia {
   r: Regras;
   /** "" sem ajuda; ou "dinheiro", "alimento", "alimento_externo". */
   politica: string;
-  /** O último dia simulado, contado do começo do aquecimento. */
+  /** O dia mostrado agora, contado do começo do aquecimento. */
   dia: number;
+  /** O último dia do último período calculado: com mais de 1 dia por passo, os dias até ele repetem as contas do período. */
+  calculado_ate: number;
   n_alim: number;
   local_trab: Uint8Array;
   dono_trab: Int32Array;
@@ -142,7 +146,7 @@ const VARIAVEL_DA_DISTANCIA = { d: "a distância pela estrada, de 0 (o mesmo lug
 function regras(v: Valores): Regras {
   const numeros = ["donos_por_local", "frac_propria", "lam", "alfa_f", "alfa_g", "c_min", "delta", "beta", "peso_alimento", "n_sorteios", "choque",
     "x_max", "passo_oferta", "alta_sem_oferta", "prob_avaliar", "horizonte_poupanca", "dias_aquecimento", "dias_no_fundo", "dias_de_recuperacao"] as const;
-  return { n: v.n_trabalhadores as number, ...Object.fromEntries(numeros.map((nome) => [nome, v[nome] as number])) } as Regras;
+  return { n: v.n_trabalhadores as number, dias_por_passo: Number(v.dias_por_passo) || 1, ...Object.fromEntries(numeros.map((nome) => [nome, v[nome] as number])) } as Regras;
 }
 
 /** A fração da capacidade de produção de alimento das vilas, `d` dias depois da enchente. */
@@ -181,7 +185,7 @@ function criar(valores: Valores, sorteio: Sorteio): Economia {
   }
   const da_distancia = compilar(valores.efeito_da_distancia as string, Object.keys(VARIAVEL_DA_DISTANCIA));
   const e: Economia = {
-    r, politica: valores.com_ajuda ? valores.ajuda as string : "", dia: -1, n_alim, local_trab, dono_trab,
+    r, politica: valores.com_ajuda ? valores.ajuda as string : "", dia: -1, calculado_ate: -1, n_alim, local_trab, dono_trab,
     dinheiro: new Float64Array(n), despensa: new Float64Array(n).fill(r.delta * r.c_min), preco, preco_g, theta,
     demanda_ontem: null, oferta_ontem: null, fome_ontem: new Uint8Array(n), quintil: new Uint8Array(n), quintil_fixo: false, valor_beneficio: 0,
     salario: new Float64Array(n), transferencia: new Float64Array(n), doado: new Float64Array(n), consumo: new Float64Array(n),
@@ -189,23 +193,36 @@ function criar(valores: Valores, sorteio: Sorteio): Economia {
     efeito_renda: compilar(valores.efeito_da_renda as string, Object.keys(VARIAVEL_DA_RENDA)),
     efeito_distancia: DIST.map((d) => entre_0_e_1(da_distancia([d]), 0)), registro: {},
   };
-  while (e.dia < r.dias_aquecimento - ANTES) um_dia(e, sorteio);
+  while (e.dia < r.dias_aquecimento - ANTES) avancar_um_dia(e, sorteio);
   return e;
 }
 
+/** Um dia na tela. O modelo só faz as contas quando o dia sai do último período calculado. */
+function avancar_um_dia(e: Economia, sorteio: Sorteio): void {
+  if (++e.dia > e.calculado_ate) um_periodo(e, sorteio);
+}
+
 /**
- * Um dia, na ordem da função `simular` do notebook: preço, ajuda, produção e salário, venda,
- * compra, consumo, contas dos proprietários, registro e migração.
+ * Um período de `dias_por_passo` dias, na ordem da função `simular` do notebook: preço, ajuda,
+ * produção e salário, venda, compra, consumo, contas dos proprietários, registro e migração.
+ * Com 1 dia por passo, é o dia do notebook, conta por conta. Com N dias, os fluxos (salário,
+ * compra, consumo, migração) continuam por dia, iguais em todos os dias do período, e o que se
+ * acumula (poupança, despensa) recebe N dias de uma vez; as taxas diárias viram taxas do período:
+ * a despensa perde (1 − 1/delta)^N, a chance de pensar em mudar vira 1 − (1 − p)^N e o preço sem
+ * oferta sobe (1 + alta)^N. A oferta é a exceção: anda um passo por período, e não N, porque N
+ * passos de uma vez passam do ponto e o mercado oscila até o preço explodir (com 10 dias, 10^16).
+ * O custo é a oferta seguir o preço N vezes mais devagar, contado em dias.
  */
-function um_dia(e: Economia, sorteio: Sorteio): void {
+function um_periodo(e: Economia, sorteio: Sorteio): void {
   const { r, local_trab, dono_trab, dinheiro, despensa, preco, theta, n_alim } = e;
-  const n = r.n, dpl = r.donos_por_local, n_donos = N_LOCAIS * dpl, dia = ++e.dia;
+  const n = r.n, dpl = r.donos_por_local, n_donos = N_LOCAIS * dpl, N = r.dias_por_passo, dia = e.calculado_ate + 1;
+  e.calculado_ate += N;
 
   // 1. PREÇO: formado com a demanda e a oferta de ontem (no primeiro dia não há ontem)
   if (e.demanda_ontem && e.oferta_ontem) {
     for (let k = 0; k < N_LOCAIS; k++) {
       const oferta = e.oferta_ontem[k], demanda = e.demanda_ontem[k];
-      preco[k] = oferta > 0 ? demanda / oferta : preco[k] * (demanda > 0 ? 1 + r.alta_sem_oferta : 1.0);
+      preco[k] = oferta > 0 ? demanda / oferta : preco[k] * (demanda > 0 ? (1 + r.alta_sem_oferta) ** N : 1.0);
     }
   }
 
@@ -303,15 +320,16 @@ function um_dia(e: Economia, sorteio: Sorteio): void {
     pago[i] = atendido[local] * desejado[i];
     const comprado = pago[i] / preco[local];
     comprado_no_mercado[local] += comprado;
-    dinheiro[i] = dinheiro[i] + renda[i] * (1 - r.alfa_g) - pago[i];
-    despensa[i] = despensa[i] + comprado + doado[i];
+    dinheiro[i] = dinheiro[i] + N * renda[i] * (1 - r.alfa_g) - N * pago[i];
+    despensa[i] = despensa[i] + N * comprado + N * doado[i];
   }
 
-  // 5. CONSUMO: uma fração fixa da despensa
-  const consumo = e.consumo;
+  // 5. CONSUMO: uma fração fixa da despensa por dia; em N dias, a despensa perde (1 − 1/delta)^N
+  const consumo = e.consumo, fracao_comida = N === 1 ? 1 / r.delta : 1 - (1 - 1 / r.delta) ** N;
   for (let i = 0; i < n; i++) {
-    consumo[i] = despensa[i] / r.delta;
-    despensa[i] = despensa[i] - consumo[i];
+    const comido = N === 1 ? despensa[i] / r.delta : despensa[i] * fracao_comida; // com 1 dia, a conta do notebook, bit a bit
+    consumo[i] = comido / N;
+    despensa[i] = despensa[i] - comido;
   }
 
   // As contas dos proprietários de alimento: o que não acha comprador é exportado ao custo
@@ -339,7 +357,7 @@ function um_dia(e: Economia, sorteio: Sorteio): void {
     for (let i = 0; i < n; i++) inicio[grupo[dono_trab[i]] + 1]++;
     for (let g = 0; g < n_donos; g++) inicio[g + 1] += inicio[g];
     for (let i = 0; i < n; i++) e.quintil[i] = Math.floor((inicio[grupo[dono_trab[i]]]++ * 5) / n);
-    if (dia === r.dias_aquecimento - 1) e.quintil_fixo = true;
+    if (dia + N >= r.dias_aquecimento) e.quintil_fixo = true; // o período que contém a véspera
   }
   const indice_precos = new Float64Array(N_LOCAIS);
   for (let k = 0; k < N_LOCAIS; k++) indice_precos[k] = r.peso_alimento * preco[k] + (1 - r.peso_alimento) * e.preco_g[k];
@@ -386,10 +404,11 @@ function um_dia(e: Economia, sorteio: Sorteio): void {
     }
   }
   const novo_local = local_trab.slice(), acumulada = new Float64Array(N_LOCAIS);
+  const prob_avaliar = N === 1 ? r.prob_avaliar : 1 - (1 - r.prob_avaliar) ** N; // pensar em mudar ao menos uma vez em N dias
   for (let origem = 0; origem < N_LOCAIS; origem++) {
     // quatro blocos de sorteio, nesta ordem: quem reavalia, os sorteios do destino, o desempate e quem migra
     const quem: number[] = [];
-    for (let i = 0; i < n; i++) if (local_trab[i] === origem && sorteio.aleatorio() < r.prob_avaliar) quem.push(i);
+    for (let i = 0; i < n; i++) if (local_trab[i] === origem && sorteio.aleatorio() < prob_avaliar) quem.push(i);
     if (quem.length === 0) continue;
     const soma = soma_de_12(G.subarray(origem * N_LOCAIS, (origem + 1) * N_LOCAIS));
     let acumulado = 0;
@@ -420,7 +439,8 @@ function um_dia(e: Economia, sorteio: Sorteio): void {
     for (let h = k * dpl + 1; h < (k + 1) * dpl; h++) if (rho[h] > rho[melhor]) melhor = h;
     return melhor;
   });
-  const hoje = e.migracoes.subarray((dia % 30) * 4, (dia % 30) * 4 + 4);
+  // a migração dos últimos 30 dias: um lugar por período (30 com 1 dia por passo, 3 com 10), com o total do período
+  const lugares = 30 / N, lugar = Math.floor(dia / N) % lugares, hoje = e.migracoes.subarray(lugar * 4, lugar * 4 + 4);
   hoje.fill(0);
   for (let i = 0; i < n; i++) {
     if (novo_local[i] === local_trab[i]) continue;
@@ -431,11 +451,11 @@ function um_dia(e: Economia, sorteio: Sorteio): void {
     n_por_dono[dono_trab[i]]++;
     local_trab[i] = novo_local[i];
   }
-  const dias_vistos = Math.min(dia + 1, 30);
+  const dias_vistos = Math.min(dia + N, 30), lugares_vistos = Math.min(Math.floor(dia / N) + 1, lugares);
   MIGRACAO.forEach((nome, d) => {
-    e.registro[nome] = hoje[d];
+    e.registro[nome] = hoje[d] / N;
     let soma = 0;
-    for (let t = 0; t < dias_vistos; t++) soma += e.migracoes[t * 4 + d];
+    for (let t = 0; t < lugares_vistos; t++) soma += e.migracoes[t * 4 + d];
     e.registro[MIGRACAO_30[d]] = soma / dias_vistos;
   });
 }
@@ -585,6 +605,15 @@ const parametros: Record<string, Parametro> = {
   },
   dias_aquecimento: { tipo: "numero", grupo: "Antes da enchente", rotulo: "dias simulados antes da enchente", min: 360, max: 1440, passo: 30, inicial: 720,
                       ajuda: "Os dias simulados antes da enchente, para o modelo esquecer o começo sorteado. A tela mostra só os últimos 180." },
+  dias_por_passo: {
+    tipo: "escolha", grupo: "Passo do modelo", rotulo: "dias por passo do modelo", inicial: "1",
+    opcoes: { 1: "1 dia (o do artigo)", 2: "2 dias", 3: "3 dias", 5: "5 dias", 6: "6 dias", 10: "10 dias", 15: "15 dias", 30: "30 dias" },
+    ajuda: "De quantos em quantos dias o modelo faz as contas. Com 1, é o modelo do artigo, dia a dia. Com mais dias, ele calcula menos vezes e roda mais rápido "
+      + "(com 5, umas 5 vezes; com 10, umas 8), mas os resultados mudam: as taxas diárias (consumo da despensa, chance de pensar em mudar, alta do preço) "
+      + "viram taxas do período inteiro, a oferta segue o preço mais devagar, e os gráficos andam em degraus, um por período. Com os valores iniciais, "
+      + "o erro contra o artigo vai de 0,80 (1 dia) a 0,94 (5 dias) e 1,09 (10 dias). Bom para uma calibração rápida; confira o resultado com 1 dia. "
+      + "As opções dividem 30 e os 180 dias antes da enchente, para a enchente cair sempre no começo de um período.",
+  },
 };
 
 const linhas = (titulo: string, series: string[], eixo: string, ajuda: string, extra: Partial<Grafico> = {}): Grafico =>
@@ -675,7 +704,7 @@ export const economia: Modelo<Economia> = {
   ],
   monitores: [CONSUMO, PRECO, RURAL, FOME, POUPANCA],
   criar,
-  passo: (e, _valores, sorteio) => um_dia(e, sorteio),
+  passo: (e, _valores, sorteio) => avancar_um_dia(e, sorteio),
   retrato,
   series: (e) => e.registro,
 };

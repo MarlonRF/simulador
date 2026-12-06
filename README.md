@@ -128,6 +128,17 @@ Um passo é um dia. A tela mostra de 180 dias antes da enchente até 1439 dias d
 | Fórmulas para o efeito da renda e o efeito da distância na migração | com as fórmulas iniciais, o gabarito; com a distância `1`, teste próprio |
 | Os quintis de renda acompanham o salário do dia até a véspera da enchente, quando congelam (no notebook, só existem a partir da véspera) | teste próprio; os quintis ficam fora do gabarito, porque o notebook ordena os empates em ordem indefinida |
 | A migração em média dos 30 dias anteriores (no notebook, centrada) e a capacidade de produção como série | — |
+| Dias por passo do modelo (1, 2, 3, 5, 6, 10, 15 ou 30): o modelo faz as contas a cada N dias e repete o resultado nos dias do período | com 1, o gabarito; com 10, teste próprio (degraus, estável, perto do de 1 dia) |
+
+**Dias por passo do modelo** (grupo "Passo do modelo"). Com N dias, os fluxos (salário, compra, consumo, migração) continuam por dia, iguais em todos os dias do período; o que se acumula (poupança, despensa) recebe N dias de uma vez; e as taxas diárias viram taxas do período: a despensa perde (1 − 1/delta)^N, a chance de pensar em mudar vira 1 − (1 − p)^N, o preço sem oferta sobe (1 + alta)^N. A oferta é a exceção: anda um passo por período, porque N passos de uma vez passavam do ponto e o mercado oscilava até o preço explodir (10^16 com 10 dias); o custo é a oferta seguir o preço mais devagar. O eixo do tempo continua em dias, e os gráficos andam em degraus. As opções dividem 30 e os 180 dias antes da enchente, para a enchente cair no começo de um período. Medido em 05/12/2026, valores iniciais, 3 sementes:
+
+| dias por passo | tempo | erro contra o artigo | preço máximo |
+|---|---|---|---|
+| 1 (o do artigo) | 4,6 s | 0,80 | 2,77 |
+| 2 | 2,2 s | 0,83 | 2,86 |
+| 5 | 0,9 s | 0,94 | 3,05 |
+| 10 | 0,6 s | 1,09 | 3,32 |
+| 30 | 0,3 s | 1,43 | 3,94 |
 
 Ficaram de fora: a ajuda em dinheiro recalculada a cada dia (`dinheiro_indexado`: o preço explode, como o notebook mostra), os proprietários no mapa e os quatro cenários do notebook lado a lado (a tela compara dois painéis).
 
@@ -193,6 +204,7 @@ Medido em 27/11/2026: a vila com 30 sementes × 16 antecedências × 2 valores d
 
 - **combinações**: se a grade (todas as combinações das faixas) couber neste número, ela roda inteira; senão, este número de combinações é sorteado nela (hipercubo latino: cada parâmetro visita, uma vez cada, as N fatias iguais da faixa, em ordem sorteada). A linha de estado diz o tamanho da grade e, depois da primeira rodada, quanto tempo a próxima vai levar.
 - **Duas etapas.** *1. Sortear*: as combinações da tabela com poucas sementes (padrão 1), o que é rápido e separa as boas das ruins. *2. Confirmar*: as melhores guardadas (padrão 20) rodam de novo com mais sementes (padrão 5), porque uma semente só tem muito acaso. Em Resultados, uma combinação confirmada vale pelo erro da confirmação. Num teste, a confirmação levou o 2º colocado de ~0,8 para 1,22.
+- **Sortear depressa, confirmar com 1 dia.** A busca usa os controles de agora, inclusive os dias por passo do modelo. Com 10 dias por passo, 56 combinações levaram 7 s (com 1 dia, uns 56 s); depois, com os controles de volta em 1 dia, Confirmar roda as melhores no modelo do artigo. Cada resultado guarda os controles que não são números e estavam fora do valor inicial (os dias por passo, uma fórmula): a lista de Resultados os mostra ("dias por passo do modelo: 10 dias"), uma combinação rodada com 10 dias e com 1 dia aparece duas vezes, e os gráficos de erro × parâmetro usam só as combinações rodadas como a configuração escolhida.
 - O erro é medido na média das sementes. As combinações rodam em vários operários ao mesmo tempo (um por núcleo da máquina, menos um para a tela), e cada rodada para no último ponto do artigo (dia 1080), porque os dias seguintes não entram no erro: 17 % mais rápido, com o mesmo resultado. **Parar** interrompe na hora.
 - **Os resultados ficam guardados no navegador** assim que cada combinação termina: recarregar a página não os perde, e **Começar** de novo com a mesma tabela pula as combinações já feitas. **Baixar resultados (.json)** salva tudo num arquivo; **Apagar resultados** limpa o navegador. O espaço do navegador cabe uns 10 mil resultados; se acabar, a linha de estado avisa para baixar.
 

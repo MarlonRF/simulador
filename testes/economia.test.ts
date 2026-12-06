@@ -113,6 +113,25 @@ test("as duas rodadas são iguais até a enchente, e a ajuda só muda o painel d
   assert.ok(com_30.series[FOME] < sem_30.series[FOME]);
 });
 
+test("com 10 dias por passo, o modelo calcula a cada 10 dias, em degraus, estável e perto do de 1 dia", () => {
+  const rodar = (dias_por_passo: string) => {
+    const { e, avancar } = mundo({ dias_por_passo }, 3), consumo: number[] = [], preco: number[] = [];
+    for (let t = 0; t <= economia.passos!; t++) {
+      if (t > 0) avancar();
+      const s = economia.series(e);
+      for (const v of Object.values(s)) assert.ok(Number.isFinite(v));
+      consumo.push(s["consumo médio (kg por dia)"]);
+      preco.push(s["preço do alimento (moeda por kg)"]);
+    }
+    return { consumo, preco };
+  };
+  const um = rodar("1"), dez = rodar("10");
+  // os dias de um período repetem as contas: o passo 0 é o dia 540, o começo de um período
+  for (let t = 0; t < dez.consumo.length; t++) assert.equal(dez.consumo[t], dez.consumo[t - (t % 10)], `dia ${t}`);
+  assert.ok(Math.abs(dez.consumo[ANTES - 1] / um.consumo[ANTES - 1] - 1) < 0.05, "o consumo na véspera fica perto");
+  assert.ok(Math.max(...dez.preco) < 2 * Math.max(...um.preco), "o preço não explode");
+});
+
 test("escolha: só as opções valem", () => {
   const p = economia.parametros.ajuda;
   assert.equal(problema_do_valor(p, "dinheiro"), "");

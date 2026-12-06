@@ -11,6 +11,7 @@
  */
 import { chave, combinacoes, nome_da_curva, numericos, perfil, referencias_do_painel, tamanho } from "../nucleo/calibracao.ts";
 import type { Buscado, Combinacao, Erro } from "../nucleo/calibracao.ts";
+import { valores_iniciais } from "../nucleo/contrato.ts";
 import type { Valores } from "../nucleo/contrato.ts";
 import type { Descricao } from "../nucleo/protocolo.ts";
 import { ler_csv } from "../nucleo/tabela.ts";
@@ -25,7 +26,14 @@ import { Graficos, acompanhar_largura, ajustar_largura, peca_de_linhas } from ".
 import type { Peca } from "./graficos.ts";
 
 /** Uma combinação testada. `valores` e `erros` seguem as listas `parametros` e `curvas` da busca; o JSON guarda Infinity e NaN como null. */
-interface Resultado { erro: number | null; erros: (number | null)[]; valores: number[]; sementes: number[] }
+interface Resultado {
+  erro: number | null; erros: (number | null)[]; valores: number[]; sementes: number[];
+  /** Os controles que não são números e estavam fora do valor inicial do modelo (os dias por passo, uma fórmula), quando há. */
+  outros?: Valores;
+}
+
+/** A identidade de uma combinação: os números e os outros controles com que ela rodou. */
+const identidade = (r: Pick<Resultado, "valores" | "outros">) => `${r.valores.join()}|${JSON.stringify(r.outros ?? {})}`;
 
 /** Tudo o que a calibração de um modelo testou: o que fica guardado no navegador e vai no .json baixado. */
 interface Busca { modelo: string; parametros: string[]; curvas: string[]; resultados: Resultado[] }
@@ -49,7 +57,7 @@ const erro_de = (r: Resultado) => r.erro ?? Infinity;
 function melhores_de(b: Busca): Resultado[] {
   const por_combinacao = new Map<string, Resultado>();
   for (const r of b.resultados) {
-    const k = r.valores.join(), outro = por_combinacao.get(k);
+    const k = identidade(r), outro = por_combinacao.get(k);
     if (!outro || r.sementes.length > outro.sementes.length) por_combinacao.set(k, r);
   }
   return [...por_combinacao.values()].sort((x, y) => erro_de(x) - erro_de(y));
@@ -220,16 +228,17 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
    * que chega e conta o andamento na linha de estado. As já feitas nessas sementes são puladas.
    */
   async function rodar_lista(combinacoes_: Combinacao[], s: number[], progresso: (feito: number) => void, cancelado: () => boolean, ja_feitas_texto: string): Promise<void> {
-    const { id_modelo, valores } = contexto.atual(), atual = busca!, nomes = atual.parametros, base = structuredClone(valores);
-    const feitas = new Set(atual.resultados.map((r) => `${r.valores.join()}|${r.sementes.join()}`));
-    const novas = combinacoes_.filter((c) => !feitas.has(`${chave(nomes, c)}|${s.join()}`));
+    const { id_modelo, valores } = contexto.atual(), atual = busca!, nomes = atual.parametros, base = structuredClone(valores), outros = outros_de(base);
+    const feitas = new Set(atual.resultados.map((r) => `${identidade(r)}|${r.sementes.join()}`));
+    const novas = combinacoes_.filter((c) => !feitas.has(`${chave(nomes, c)}|${JSON.stringify(outros)}|${s.join()}`));
     const estado = el("calibracao_estado"), inicio = performance.now();
     if (!novas.length) return void (estado.textContent = ja_feitas_texto + guardadas());
     estado.textContent = `${grande(combinacoes_.length - novas.length)} já feitas; rodando ${grande(novas.length)} com ${s.length} ${s.length > 1 ? "sementes" : "semente"}… (a primeira demora: cada operário roda ${s.length} ${s.length > 1 ? "simulações inteiras" : "simulação inteira"})`;
     let n = 0, melhor = Infinity, coube = true;
     await avaliar_em_paralelo(novas.map((c) => ({ id_modelo, valores: { ...base, ...c }, sementes: s })), cancelado, (indice, erro) => {
       const nulo = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-      atual.resultados.push({ erro: nulo(erro.total), erros: atual.curvas.map((c) => nulo(erro.por_curva[c])), valores: nomes.map((nome) => novas[indice][nome]), sementes: s });
+      atual.resultados.push({ erro: nulo(erro.total), erros: atual.curvas.map((c) => nulo(erro.por_curva[c])), valores: nomes.map((nome) => novas[indice][nome]), sementes: s,
+        ...(Object.keys(outros).length ? { outros } : {}) });
       coube = guardar();
       melhor = Math.min(melhor, erro.total);
       segundos_por_semente = (performance.now() - inicio) / 1000 / ++n / s.length; // por semente, para estimar com outro número delas
@@ -241,6 +250,24 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
       + guardadas() + " Veja-as na aba Resultados.";
     atualizar_botoes();
     if (mostrada === null || mostrada === atual) mostrar_lista(atual);
+  }
+
+  /** Os controles que não são números, não são fixados pelos painéis e estão fora do valor inicial: o que mais distingue uma rodada. */
+  function outros_de(valores: Valores): Valores {
+    const { modelo } = contexto.atual(), iniciais = valores_iniciais(modelo), fixos = new Set((modelo.paineis ?? []).flatMap((p) => Object.keys(p.fixa)));
+    return Object.fromEntries(Object.entries(valores).filter(([nome, v]) => {
+      const p = modelo.parametros[nome];
+      return p && p.tipo !== "numero" && !fixos.has(nome) && JSON.stringify(v) !== JSON.stringify(iniciais[nome]);
+    }));
+  }
+
+  /** Os outros controles de um resultado, em palavras: "10 dias", "efeito da renda na migração: 1 / r". */
+  function sobre_outros(outros: Valores | undefined): string {
+    const { modelo } = contexto.atual();
+    return Object.entries(outros ?? {}).map(([nome, v]) => {
+      const p = modelo.parametros[nome];
+      return p?.tipo === "escolha" ? `${p.rotulo}: ${p.opcoes[v as string] ?? v}` : `${p?.rotulo ?? nome}: ${v}`;
+    }).join("; ");
   }
 
   const conferir_busca = () => {
@@ -294,7 +321,8 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
     mostrada = b;
     const todas = melhores_de(b);
     ordenados = todas.slice(0, NA_LISTA);
-    lista.innerHTML = ordenados.map((r, k) => `<option value="${k}">${k + 1}º · erro ${escrito(r.erro)} · ${r.sementes.length} ${r.sementes.length > 1 ? "sementes" : "semente"}</option>`).join("");
+    lista.innerHTML = ordenados.map((r, k) => `<option value="${k}">${k + 1}º · erro ${escrito(r.erro)} · ${r.sementes.length} ${r.sementes.length > 1 ? "sementes" : "semente"}`
+      + `${r.outros ? ` · ${sobre_outros(r.outros)}` : ""}</option>`).join("");
     el("resultados_estado").textContent = todas.length
       ? `${grande(todas.length)} combinações ${origem}` + (ordenados.length < todas.length ? `; a lista traz as ${ordenados.length} de menor erro.` : ".")
         + " Uma combinação confirmada com mais sementes aparece só com o erro da confirmação."
@@ -316,7 +344,12 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
     caixa_perfis.replaceChildren();
     perfis = [];
     const m = mostrada, { modelo, valores } = contexto.atual();
-    const validas = m ? melhores_de(m).filter((r): r is Resultado & { erro: number } => r.erro !== null) : [];
+    // só as combinações rodadas com os mesmos outros controles da configuração escolhida (os mesmos dias por passo, por exemplo)
+    const escolhida = ordenados[Number(lista.value)], mesmos = JSON.stringify(escolhida?.outros ?? {});
+    const todas = m ? melhores_de(m).filter((r): r is Resultado & { erro: number } => r.erro !== null) : [];
+    const validas = todas.filter((r) => JSON.stringify(r.outros ?? {}) === mesmos);
+    el("resultados_perfis_nota").textContent = validas.length < todas.length
+      ? `Só as ${grande(validas.length)} de ${grande(todas.length)} combinações rodadas como a configuração escolhida (${sobre_outros(escolhida?.outros) || "os controles no valor inicial"}).` : "";
     el("resultados_perfis_bloco").hidden = validas.length < 2;
     if (!m || validas.length < 2) return;
     const escuro = contexto.escuro(), cores = escuro ? ["#6FB1EA", "#E58A95", "#F2F2F2"] : ["#1F6FB2", "#B23A48", "#1A1A1A"];
@@ -364,20 +397,33 @@ export function montar_calibracao(contexto: Contexto): { ao_trocar_modelo(): voi
     const r = ordenados[Number(lista.value)], detalhe = el("resultados_detalhe");
     if (!r || !mostrada) return void detalhe.replaceChildren();
     const { modelo, valores } = contexto.atual(), m = mostrada;
-    const diferentes = m.parametros.map((n, k) => [n, r.valores[k]] as const).filter(([n, v]) => modelo.parametros[n] && valores[n] !== v);
+    const texto = (n: string, v: unknown) => { const p = modelo.parametros[n]; return p?.tipo === "escolha" ? p.opcoes[v as string] ?? String(v) : typeof v === "number" ? escrito(v) : String(v); };
+    const diferentes = [...m.parametros.map((n, k) => [n, r.valores[k]] as const), ...Object.entries(outros_completos(r))]
+      .filter(([n, v]) => modelo.parametros[n] && JSON.stringify(valores[n]) !== JSON.stringify(v));
     detalhe.innerHTML = `<caption>Erro total ${escrito(r.erro)} · sementes ${r.sementes.join(", ")}</caption>`
       + `<tr><th>parâmetro</th><th>nesta configuração</th><th>nos controles</th></tr>`
-      + (diferentes.length ? diferentes.map(([n, v]) => `<tr><td>${modelo.parametros[n].rotulo}</td><td>${escrito(v)}</td><td>${escrito(valores[n] as number)}</td></tr>`).join("")
+      + (diferentes.length ? diferentes.map(([n, v]) => `<tr><td>${modelo.parametros[n].rotulo}</td><td>${texto(n, v)}</td><td>${texto(n, valores[n])}</td></tr>`).join("")
         : `<tr><td colspan="3">todos iguais aos controles</td></tr>`)
       + `<tr><th>curva do artigo</th><th>erro</th><th></th></tr>`
       + m.curvas.map((c, k) => `<tr><td>${c}</td><td>${escrito(r.erros[k])}</td><td></td></tr>`).join("");
   }
-  lista.addEventListener("change", mostrar_detalhe);
+  lista.addEventListener("change", () => { mostrar_detalhe(); mostrar_perfis(); });
 
-  /** Os valores de uma configuração por cima dos controles de agora. */
+  /**
+   * Os outros controles com que uma configuração rodou, inclusive os que ficaram no valor inicial
+   * e agora estão diferentes nos controles (a rodada de 1 dia por passo, com os controles em 10).
+   */
+  function outros_completos(r: Resultado): Valores {
+    const { modelo, valores } = contexto.atual(), iniciais = valores_iniciais(modelo);
+    const nomes = new Set([...Object.keys(outros_de(valores)), ...Object.keys(r.outros ?? {})]);
+    return Object.fromEntries([...nomes].map((n) => [n, r.outros?.[n] ?? iniciais[n]]));
+  }
+
+  /** Os valores de uma configuração por cima dos controles de agora: os números dela e os outros controles com que rodou. */
   const valores_de = (r: Resultado): Valores => {
     const { modelo, valores } = contexto.atual();
-    return { ...structuredClone(valores), ...Object.fromEntries(mostrada!.parametros.map((n, k) => [n, r.valores[k]]).filter(([n]) => modelo.parametros[n as string])) };
+    return { ...structuredClone(valores), ...outros_completos(r),
+      ...Object.fromEntries(mostrada!.parametros.map((n, k) => [n, r.valores[k]]).filter(([n]) => modelo.parametros[n as string])) };
   };
 
   el("resultados_rodar").addEventListener("click", () => executar("resultados", contexto, async (progresso, cancelado) => {
